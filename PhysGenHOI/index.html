@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PhysGenHOI: Physics-Conditioned Hand–Object Interaction Video Generation</title>
+  <meta name="description" content="PhysGenHOI generates hand–object interaction videos that follow a specified physical condition: mass, friction, mass distribution, restitution and torque.">
+  <meta property="og:title" content="PhysGenHOI">
+  <meta property="og:description" content="Physics-conditioned hand–object interaction video generation.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox=%220 0 64 64%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Crect width=%2264%22 height=%2264%22 rx=%2215%22 fill=%22%230a0a0b%22/%3E%3Cpath d=%22M118 54L118 26C104 26 96 24 90 20C84 10 76 3 69 4C63 5 63 12 67 16C71 20 73 24 73 28L20 28C8 28 6 42 19 43L52 44C64 54 90 57 118 54Z%22 fill=%22%23fff%22 transform=%22translate%287 30%29 scale%280.42%29%22/%3E%3Ccircle cx=%2224%22 cy=%2223.5%22 r=%228%22 fill=%22%23e0452f%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="nav" id="nav" aria-label="Sections">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#0a0a0b"/><path d="M118 54L118 26C104 26 96 24 90 20C84 10 76 3 69 4C63 5 63 12 67 16C71 20 73 24 73 28L20 28C8 28 6 42 19 43L52 44C64 54 90 57 118 54Z" fill="#fff" transform="translate(7 30) scale(0.42)"/><circle cx="24" cy="23.5" r="8" fill="#e0452f"/></svg>
+      <span>PhysGenHOI</span>
+    </a>
+    <div class="nav-links">
+      <a href="#results">Overview</a>
+      <a href="#method">Framework</a>
+      <a href="#optimization">Optimization</a>
+      <a href="#numbers">Results</a>
+    </div>
+  </nav>
+
+  <header class="hero" id="top">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <h1 class="wordmark" id="wordmark" aria-label="PhysGenHOI"><span class="wm-base" aria-hidden="true"></span><span class="wm-phys" aria-hidden="true"><span>P</span><span>h</span><span>y</span><span>s</span></span><span aria-hidden="true">Gen</span><span class="thin" aria-hidden="true"><span class="wm-ho">HO</span>I</span><svg class="wm-hand" viewBox="0 0 120 60" aria-hidden="true"><path d="M118 54L118 26C104 26 96 24 90 20C84 10 76 3 69 4C63 5 63 12 67 16C71 20 73 24 73 28L20 28C8 28 6 42 19 43L52 44C64 54 90 57 118 54Z"/></svg><span class="wm-ball" aria-hidden="true"><b></b></span></h1>
+      <p class="subtitle">Physics-Conditioned <span class="nb">Hand–Object</span> Interaction Video Generation</p>
+      <p class="authors"><span class="nb">Binzhu Xie<sup>1,2</sup></span> <span class="nb">Sicheng Zhang<sup>3</sup></span> <span class="nb">Hao Xu<sup>4</sup></span> <span class="nb">Donghao Zhou<sup>1,2</sup></span> <span class="nb">Muzammal Naseer<sup>3</sup></span> <span class="nb">Pheng-Ann Heng<sup>1,2</sup></span> <span class="nb">Shi Qiu<sup>1,2,†</sup></span></p>
+      <ul class="affils">
+        <li><sup>1</sup>Department of Computer Science and Engineering, The Chinese University of Hong Kong</li>
+        <li><sup>2</sup>Institute of Medical Intelligence and XR, The Chinese University of Hong Kong</li>
+        <li><sup>3</sup>Department of Computer Science, Khalifa University</li>
+        <li><sup>4</sup>Adobe Research</li>
+        <li class="mail">{bzxie, shiqiu}@cse.cuhk.edu.hk</li>
+        <li class="corr"><sup>†</sup>Corresponding author</li>
+      </ul>
+    </div>
+
+    <div class="deck" id="deck">
+      <div class="card is-front" data-show="torque">
+        <div class="stage">
+          <div class="transport mini chrome"></div>
+          <span class="progress chrome" aria-hidden="true"></span>
+          <div class="dock chrome"></div>
+          <div class="scenes on-stage chrome" aria-label="Scene"></div>
+        </div>
+      </div>
+      <div class="card is-back" data-show="cars">
+        <div class="stage">
+          <div class="transport mini chrome"></div>
+          <span class="progress chrome" aria-hidden="true"></span>
+          <div class="dock chrome"></div>
+          <div class="scenes on-stage chrome" aria-label="Scene"></div>
+        </div>
+      </div>
+    </div>
+    <div class="deck-foot">
+      <div class="seg seg-small" id="deck-pager" aria-label="Example"></div>
+      <p class="show-blurb" id="deck-blurb"></p>
+      <a class="link" id="deck-link" href="#results">See other models on this setting<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14 M6 13l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    </div>
+  </header>
+
+  <main>
+    <section class="section narrow" id="abstract">
+      <p class="kicker">Abstract</p>
+      <p class="lead">Video generation models synthesize visually plausible hand–object interactions, yet visual plausibility does not imply physical validity.</p>
+      <p>How an object is manipulated by a hand depends on both the object's physical properties and the way the hand interacts with it: the same hand action can produce different object responses under different physical conditions. We propose <strong>PhysGenHOI</strong>, a framework that generates hand–object interaction videos aligned with the physical condition. We introduce explicit physical reasoning to generate a physics program and verify it in simulation. We retrieve a hand motion according to the interaction type and fit it to the object, which keeps the hand action coordinated with the simulated response. The simulated object response and the fitted hand motion together form <strong>PhysState</strong>, which conditions a pretrained video model. A dedicated physics-reward optimization further encourages the generated hand and object motions to follow PhysState while keeping the background consistent.</p>
+    </section>
+
+    <section class="section" id="results">
+      <div class="section-head">
+        <p class="kicker"><span class="idx">01</span>Overview</p>
+        <h2>Making generated videos physically valid</h2>
+      </div>
+      <div class="scene-bar"><span class="c-label">Scene</span><div class="scenes" id="r-scenes" aria-label="Scene"></div></div>
+      <div class="seg seg-quantity" id="q-tabs" role="tablist" aria-label="Physical quantity"></div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h3 id="r-title"></h3>
+            <p id="r-blurb"></p>
+          </div>
+          <div class="panel-opts">
+            <div class="seg seg-small" id="r-settings" aria-label="Setting"></div>
+            <div class="seg seg-small" id="r-cameras" aria-label="Camera"></div>
+          </div>
+        </div>
+        <div class="matrix" id="r-matrix"></div>
+        <div class="transport" id="r-transport"></div>
+      </div>
+    </section>
+
+    <section class="section" id="method">
+      <div class="section-head">
+        <p class="kicker"><span class="idx">02</span>PhysGenHOI Framework</p>
+        <h2>From a physical condition to a video</h2>
+        <p class="lede hint"><span class="spot-demo" aria-hidden="true" style="--c:#39445a"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>The marks on the figure open more detail.</p>
+      </div>
+
+      <figure class="fig fig-wide">
+        <div class="fig-map" id="fig-map">
+          <img src="figures/framework.png" alt="The PhysGenHOI framework: input, Physics Agent, Hand Agent, PhysState, proxy video and prompt, video generation model, generated video" width="2200" height="1966">
+          <button type="button" class="spot" data-pop="physics" style="--x:46.5%;--y:17.15%;--c:#2652a8" aria-label="More on the Physics Agent"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+          <button type="button" class="spot" data-pop="zoo" style="--x:93%;--y:31%;--c:#b63a33" aria-label="Motion zoo statistics"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+          <button type="button" class="spot" data-pop="state" style="--x:12.6%;--y:51.5%;--c:#39445a" aria-label="What PhysState stores"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+          <button type="button" class="spot" data-pop="camera" style="--x:96.5%;--y:52.95%;--c:#207368" aria-label="The camera move"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+          <button type="button" class="spot" data-pop="model" style="--x:60.5%;--y:82.2%;--c:#39445a" aria-label="Video generation settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+
+          <div class="pop pop-wide" data-pop="camera" hidden>
+            <p class="pop-title">The camera move of this example</p>
+            <canvas class="cam-canvas" id="cam-canvas" width="840" height="520"></canvas>
+            <p class="pop-note">Seen from above: the camera is registered to the first frame, then circles to the left by 30° and pulls back. The path is the one stored in PhysState, frame by frame.</p>
+          </div>
+          <div class="pop" data-pop="physics" hidden>
+            <p class="pop-title">Physical analysis in three parts</p>
+            <dl class="defs">
+              <dt>A. Physical prior</dt><dd>The relevant physical quantity, the independent variables given by the condition, and a dependent variable that characterizes the outcome.</dd>
+              <dt>B. Formulation</dt><dd>How the dependent variable follows from the independent ones: a closed-form expression where one exists, a qualitative rule otherwise.</dd>
+              <dt>C. Constraints</dt><dd>What is needed to reproduce the formulation in simulation, such as preventing a grasped object from slipping relative to the hand, with parameter ranges that satisfy them.</dd>
+            </dl>
+          </div>
+          <div class="pop pop-wide" data-pop="zoo" hidden>
+            <p class="pop-title">Statistics of the pre-defined motion zoo</p>
+            <img src="figures/motion_zoo.png" alt="Sunburst chart of the interaction classes in the motion zoo with the number of clips in each" loading="lazy" width="2200" height="1712">
+            <p class="pop-note">16,814 three-second clips cut from the hand motion of HOT3D and verified by hand, in 15 interaction classes of three groups: holding, touching and no contact.</p>
+          </div>
+          <div class="pop" data-pop="state" hidden>
+            <p class="pop-title">What each state s<sub>t</sub> stores</p>
+            <dl class="defs">
+              <dt>Object poses</dt><dd>position and orientation of every object in the frame.</dd>
+              <dt>Hand joints</dt><dd>the 21 joints of each hand.</dd>
+              <dt>Contacts and phase</dt><dd>where hand and object touch, and the phase of the action.</dd>
+              <dt>Camera</dt><dd>registered to the first frame; it may move during the clip.</dd>
+              <dt>Outcome</dt><dd>the value of the dependent variable, kept for evaluation.</dd>
+            </dl>
+          </div>
+          <div class="pop" data-pop="model" hidden>
+            <p class="pop-title">Video generation settings</p>
+            <dl class="defs">
+              <dt>Video model</dt><dd>MiniMax-H3, 20 sampling steps.</dd>
+              <dt>Proxy video</dt><dd>applied only in the first 14 steps (noise level σ ≥ 0.85).</dd>
+              <dt>Structure guidance</dt><dd>v = v<sub>base</sub> + w (v<sub>proxy</sub> − v<sub>base</sub>), with w = 2 at inference.</dd>
+              <dt>First frame</dt><dd>generated with Z-Image-Turbo when it is not provided.</dd>
+            </dl>
+          </div>
+        </div>
+      </figure>
+
+      <div class="lab" id="lab">
+        <div class="lab-tabs" role="tablist" aria-label="Stage">
+          <button type="button" role="tab" data-tab="physics"><span>1</span>Physics Agent</button>
+          <button type="button" role="tab" data-tab="hand"><span>2</span>Hand Agent</button>
+          <button type="button" role="tab" data-tab="state"><span>3</span>PhysState</button>
+          <button type="button" role="tab" data-tab="video"><span>4</span>Physics-conditioned video generation</button>
+        </div>
+        <div class="lab-body">
+          <div class="lab-view">
+            <div class="frame" id="lab-video"></div>
+            <div class="phases" id="lab-phases"></div>
+            <div class="transport" id="lab-transport"></div>
+          </div>
+
+          <div class="lab-panel" data-panel="physics">
+            <p class="lab-lead">The agent analyses the physics, models the scene in the MuJoCo simulator and writes a physics program of timed phases. It refines the program until the simulated outcome agrees with the formulation.</p>
+            <dl class="rows">
+              <div><dt>Physical quantity</dt><dd>torque</dd></div>
+              <div><dt>Independent variable</dt><dd>grip position: 42 cm below the bloom</dd></div>
+              <div><dt>Dependent variable</dt><dd>swing angle of the bloom</dd></div>
+              <div><dt>Constraints</dt><dd>the hand has mass; the grip is a hinge with a torsion spring, k = 0.45 N·m/rad</dd></div>
+              <div><dt>Simulator model</dt><dd>bloom 20 g, stem 12 g, hand 500 g</dd></div>
+              <div><dt>Simulated outcome</dt><dd>swing <b id="lab-swing"></b>, bloom travels <b id="lab-travel"></b></dd></div>
+              <div class="is-live"><dt>Program phase now</dt><dd><b data-live="phase"></b></dd></div>
+            </dl>
+          </div>
+
+          <div class="lab-panel" data-panel="hand">
+            <p class="lab-lead">The agent infers the interaction class, the contact region and the motion, then retrieves a matching hand motion from the motion zoo of 16,814 clips in 15 interaction classes and fits it to the object.</p>
+            <canvas class="lab-canvas" data-draw="hand" width="832" height="480"></canvas>
+            <dl class="rows">
+              <div><dt>Interaction class</dt><dd>grasp: right hand, small-diameter cylinder, fingertip grasp</dd></div>
+              <div><dt>Retrieved motion</dt><dd id="lab-zoo"></dd></div>
+            </dl>
+          </div>
+
+          <div class="lab-panel" data-panel="state">
+            <p class="lab-lead">Executing the physics program with the retrieved hand motion yields PhysState: one state s<sub>t</sub> per video frame, the only interface between reasoning and video generation.</p>
+            <canvas class="lab-canvas" data-draw="state" width="832" height="480"></canvas>
+            <dl class="rows is-mono">
+              <div class="is-live"><dt>frame t</dt><dd><b data-live="frame"></b></dd></div>
+              <div class="is-live"><dt>phase</dt><dd><b data-live="phase"></b></dd></div>
+              <div class="is-live"><dt>object pose</dt><dd>bloom height <b data-live="height"></b>, stem tilt <b data-live="tilt"></b></dd></div>
+              <div class="is-live"><dt>hand joints</dt><dd>21 joints, wrist at <b data-live="wrist"></b> px</dd></div>
+              <div><dt>outcome</dt><dd>swing angle, kept for evaluation</dd></div>
+            </dl>
+          </div>
+
+          <div class="lab-panel" data-panel="video">
+            <p class="lab-lead">PhysState is rendered into a proxy video and compiled into a prompt. With the first frame, they condition a pretrained video model: V = G(I<sub>0</sub>, V<sub>p</sub>, P).</p>
+            <div class="lab-pair">
+              <figure><div class="frame"><img id="lab-first" alt="First frame: a rose lying on a table"></div><figcaption>First frame I<sub>0</sub></figcaption></figure>
+              <figure><div class="frame" id="lab-proxy"></div><figcaption>Proxy video V<sub>p</sub></figcaption></figure>
+            </div>
+            <div class="lab-prompt" id="lab-prompt" aria-label="Prompt P, the sentence for the current time"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="optimization">
+      <div class="section-head">
+        <p class="kicker"><span class="idx">03</span>Optimization</p>
+        <h2>Physics-reward optimization</h2>
+      </div>
+      <article class="mod">
+        <div class="mod-text">
+          <p>The pretrained model does not always follow PhysState <i>S</i>, and there is no ground-truth video to supervise it. We therefore adapt the model with DiffusionNFT, using rewards from the foreground and the background.</p>
+          <p class="eq">R(<i>Ŝ</i>, <i>S</i>) = −(<i>L</i><sub>fg</sub> + <i>L</i><sub>bg</sub>),&emsp;<i>L</i><sub>fg</sub> = <i>L</i><sub>obj</sub> + <i>L</i><sub>hand</sub></p>
+          <dl class="defs">
+            <dt>Physical reward</dt>
+            <dd>A measurer E estimates the physical state <i>Ŝ</i> = E(V) of a generated video. <em>Object:</em> it is localized in the first frame with Grounding DINO, segmented and propagated with SAM 2, tracked with CoTracker3, and a rigid pose is fitted to the tracks in every frame; <i>L</i><sub>obj</sub> penalizes the deviation of this pose and of the mask from those in <i>S</i>. <em>Hand:</em> its position and orientation are estimated with MediaPipe Hands in the frame where it first appears, and <i>L</i><sub>hand</sub> penalizes their deviation from those in the proxy video. <em>Background:</em> <i>L</i><sub>bg</sub> penalizes inconsistency with the first frame and across consecutive frames.</dd>
+            <dt>Reward-driven adaptation</dt>
+            <dd>The pretrained model is frozen. Only a lightweight adapter is trained; it injects tokens that encode the object and hand trajectories of <i>S</i> through zero-initialized gates, and maximizes the expected physical reward. Since E is not differentiable, the objective is optimized with DiffusionNFT.</dd>
+          </dl>
+        </div>
+        <figure class="fig fig-narrow">
+          <img src="figures/reward.png" alt="Optimization loop: PhysState is rendered into a proxy video, the model samples K videos, the measurer estimates their state, foreground and background rewards go to DiffusionNFT, which updates the adapter" loading="lazy" width="2200" height="2624">
+        </figure>
+      </article>
+    </section>
+
+    <section class="section" id="numbers">
+      <div class="section-head">
+        <p class="kicker"><span class="idx">04</span>Results</p>
+        <h2>Measured, and judged by people</h2>
+      </div>
+      <div class="slider" id="slider">
+        <div class="slides" id="slides">
+          <article class="slide" data-name="Human study">
+            <header><h3>Human study</h3><p>Share of choices that prefer PhysGenHOI over each model, in %. Above 50 means people favour our videos.</p></header>
+            <p class="tbl-name">Physics<span>Which videos correctly reflect the difference in physics?</span></p>
+            <div class="tbl-wrap"><table class="tbl" id="tbl-physics"></table></div>
+            <p class="tbl-name">Realism<span>Which videos look more realistic?</span></p>
+            <div class="tbl-wrap"><table class="tbl" id="tbl-realism"></table></div>
+            <p class="legend"><span class="key key-50"></span>50 %</p>
+          </article>
+          <article class="slide" data-name="Physical measurement">
+            <header><h3>Physical measurement</h3><p>Agreement of the measured outcome with the simulated one, agreement of its change across conditions, and Physics-IQ IoU. Higher is better.</p></header>
+            <div class="tbl-wrap"><table class="tbl" id="tbl-main"></table></div>
+            <p class="legend">† tested on the sub dataset only.</p>
+          </article>
+        </div>
+        <div class="slider-nav">
+          <button type="button" id="slide-prev" aria-label="Previous table"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <div class="seg seg-small" id="slide-tabs"></div>
+          <button type="button" id="slide-next" aria-label="Next table"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>PhysGenHOI</span>
+    <a href="#top">Back to top</a>
+  </footer>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
