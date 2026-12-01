@@ -154,13 +154,7 @@
         </div>
       </figure>
 
-      <div class="lab" id="lab">
-        <div class="lab-tabs" role="tablist" aria-label="Stage">
-          <button type="button" role="tab" data-tab="physics"><span>1</span>Physics Agent</button>
-          <button type="button" role="tab" data-tab="hand"><span>2</span>Hand Agent</button>
-          <button type="button" role="tab" data-tab="state"><span>3</span>PhysState</button>
-          <button type="button" role="tab" data-tab="video"><span>4</span>Physics-conditioned video generation</button>
-        </div>
+      <div class="lab lab-grid" id="lab">
         <div class="lab-body">
           <div class="lab-view">
             <div class="frame" id="lab-video"></div>
@@ -169,6 +163,7 @@
           </div>
 
           <div class="lab-panel" data-panel="physics">
+            <h3 class="lab-title"><span>1</span>Physics Agent</h3>
             <p class="lab-lead">The agent analyses the physics, models the scene in the MuJoCo simulator and writes a physics program of timed phases. It refines the program until the simulated outcome agrees with the formulation.</p>
             <dl class="rows">
               <div><dt>Physical quantity</dt><dd>torque</dd></div>
@@ -182,6 +177,7 @@
           </div>
 
           <div class="lab-panel" data-panel="hand">
+            <h3 class="lab-title"><span>2</span>Hand Agent</h3>
             <p class="lab-lead">The agent infers the interaction class, the contact region and the motion, then retrieves a matching hand motion from the motion zoo of 16,814 clips in 15 interaction classes and fits it to the object.</p>
             <canvas class="lab-canvas" data-draw="hand" width="832" height="480"></canvas>
             <dl class="rows">
@@ -191,6 +187,7 @@
           </div>
 
           <div class="lab-panel" data-panel="state">
+            <h3 class="lab-title"><span>3</span>PhysState</h3>
             <p class="lab-lead">Executing the physics program with the retrieved hand motion yields PhysState: one state s<sub>t</sub> per video frame, the only interface between reasoning and video generation.</p>
             <canvas class="lab-canvas" data-draw="state" width="832" height="480"></canvas>
             <dl class="rows is-mono">
@@ -203,6 +200,7 @@
           </div>
 
           <div class="lab-panel" data-panel="video">
+            <h3 class="lab-title"><span>4</span>Physics-conditioned video generation</h3>
             <p class="lab-lead">PhysState is rendered into a proxy video and compiled into a prompt. With the first frame, they condition a pretrained video model: V = G(I<sub>0</sub>, V<sub>p</sub>, P).</p>
             <div class="lab-pair">
               <figure><div class="frame"><img id="lab-first" alt="First frame: a rose lying on a table"></div><figcaption>First frame I<sub>0</sub></figcaption></figure>
