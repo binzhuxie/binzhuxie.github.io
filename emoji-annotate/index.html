@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Emoji 标注</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--mut:#6b6b70;--line:#dcdad4;--acc:#2f6f5e;--accink:#fff;--me:#d7efe4;--ot:#ececec;--warn:#a4452c;--hl:#ffe08a}
+@media(prefers-color-scheme:dark){:root{--bg:#161719;--card:#202225;--ink:#ececec;--mut:#9a9aa0;--line:#35383d;--acc:#5fb49c;--accink:#10201b;--me:#234a3e;--ot:#2c2f33;--warn:#e08a6f;--hl:#7a6420}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+#app{max-width:720px;margin:0 auto;padding:16px 14px 80px}
+h1{font-size:22px;margin:8px 0 4px}h2{font-size:17px;margin:22px 0 8px}
+p{margin:8px 0}.mut{color:var(--mut);font-size:14px}.warn{color:var(--warn)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+input[type=text],select,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+textarea{min-height:70px;resize:vertical}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:10px 14px;cursor:pointer}
+button.pri{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
+.opts{display:flex;gap:6px;flex-wrap:wrap}.opts button{flex:1;min-width:42px;padding:10px 4px}
+.opts button.on{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-top:2px}
+.chip{display:inline-block;font-size:13px;border:1px solid var(--line);border-radius:99px;padding:1px 10px;margin-right:6px}
+.chat{position:relative;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card)}
+.b{max-width:82%;padding:7px 11px;border-radius:14px;margin:5px 0;white-space:pre-wrap;word-break:break-word;width:fit-content;cursor:pointer}
+.b.me{background:var(--me);margin-left:auto}.b.ot{background:var(--ot)}
+.b.x{opacity:.5;font-style:italic}.b.tg{outline:2px solid var(--acc);cursor:default}
+.b mark{background:var(--hl);color:inherit;border-radius:4px;padding:0 2px}
+.sep{text-align:center;font-size:12px;color:var(--mut);margin:8px 0}
+.big{font-size:40px;line-height:1.2}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.top{display:flex;justify-content:space-between;align-items:center}
+.lang{font-size:13px;padding:4px 10px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script id="core">
+/* ---------- core: parsing, emoji detection, masking, sampling (no DOM) ---------- */
+const CTX_BEFORE = 30, CTX_AFTER = 3, POOL = 3000, PER_DIR = 10, RESERVE = 8, MAX_LEN = 300;
+const EMO_RE = /(?:[\u{1F1E6}-\u{1F1FF}]{2})|(?:\p{Extended_Pictographic}(?:️|[\u{1F3FB}-\u{1F3FF}]|‍\p{Extended_Pictographic}️?)*)|\[[一-龥A-Za-z!]{1,8}\]/gu;
+const PLACEHOLDER = new Set(['图片','语音','视频','文件','链接','动画表情','表情','位置','名片','红包','转账','聊天记录','小程序','音乐','通话','语音通话','视频通话','引用','系统消息','撤回','拍一拍','号码','名字','隐去','邮箱','photo','image','video','sticker','file','link','voice','audio','location','redacted','name','number','email','hidden','gif']);
+function emoKey(e){ return e.replace(/[️\u{1F3FB}-\u{1F3FF}]/gu, ''); }
+function findEmojis(s){
+  const out = [];
+  for (const m of String(s).matchAll(EMO_RE)) {
+    const e = m[0];
+    if (e[0] === '[') { if (PLACEHOLDER.has(e.slice(1, -1).toLowerCase())) continue; }
+    else if ('©®™'.includes(emoKey(e))) continue;
+    out.push(e);
+  }
+  return out;
+}
+function cleanTxt(t){ return String(t).replace(/\r/g, '').replace(/[‎‏‪-‮﻿]/g, '').replace(/[  ]/g, ' '); }
+const MEDIA_RE = /^(<[^>]*(omitted|省略|已忽略)[^>]*>|.{0,20}\b(omitted)$|<(msg|\?xml)[\s\S]*|null|This message was deleted\.?|You deleted this message\.?|此消息已删除。?)$/i;
+
+function parseText(raw){
+  const lines = cleanTxt(raw).split('\n');
+  { // WeChat desktop multi-select copy: name line, time line, text line(s)
+    const full = /^(?:\d{4}[\/\-年])?\d{1,2}[\/\-月]\d{1,2}日? \d{1,2}:\d{2}(?::\d{2})?$/, rel = /^(?:(?:昨天|今天|前天|星期[一二三四五六日天]|周[一二三四五六日天]|Yesterday|Today|Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*\s?)?\d{1,2}:\d{2}$/i;
+    const L = lines.map(l => l.trim()), at = [];
+    L.forEach((l, i) => { if (i > 0 && L[i - 1] && (full.test(l) || (rel.test(l) && (i < 2 || !L[i - 2])))) at.push(i); });
+    if (at.length >= 2 && at.filter(i => full.test(L[i])).length >= 1) {
+      const msgs = at.map((d, k) => ({ t: L[d], sender: L[d - 1], text: L.slice(d + 1, k + 1 < at.length ? at[k + 1] - 1 : L.length).join('\n') }));
+      return { src: 'wechat-copy', msgs: tidy(msgs) };
+    }
+  }
+  const D = '\\d{1,4}[\\/.\\-]\\d{1,2}[\\/.\\-]\\d{1,4}';
+  const TM = '(?:[上下]午\\s?)?\\d{1,2}[:.]\\d{2}(?:[:.]\\d{2})?(?:\\s?[AaPp]\\.?\\s?[Mm]\\.?)?';
+  const fmts = [
+    { src: 'whatsapp', re: new RegExp('^\\[(' + D + ',? ' + TM + ')\\] ([^:]{1,60}?): ?(.*)$'), stamp: new RegExp('^\\[' + D + ',? ' + TM + '\\] '), g: [1, 2, 3] },
+    { src: 'whatsapp', re: new RegExp('^(' + D + ',? ' + TM + ') [-–] ([^:]{1,60}?): (.*)$'), stamp: new RegExp('^' + D + ',? ' + TM + ' [-–] '), g: [1, 2, 3] },
+    { src: 'wechat-txt', re: /^(\d{4}[-\/]\d{1,2}[-\/]\d{1,2} \d{1,2}:\d{2}(?::\d{2})?)\s+(\S.{0,60})$/, g: [1, 2, 0] },
+    { src: 'wechat-txt', re: /^(\S.{0,60}?)\s+\(?(\d{4}[-\/]\d{1,2}[-\/]\d{1,2} \d{1,2}:\d{2}(?::\d{2})?)\)?:?$/, g: [2, 1, 0] },
+  ];
+  let best = null, bestN = 1;
+  for (const f of fmts) { let n = 0; for (const l of lines) if (f.re.test(l)) n++; if (n > bestN) { bestN = n; best = f; } }
+  const msgs = [];
+  if (best) {
+    let cur = null;
+    for (const l of lines) {
+      const m = l.match(best.re);
+      if (m) { cur = { t: m[best.g[0]], sender: m[best.g[1]].trim(), text: best.g[2] ? m[best.g[2]] : '' }; msgs.push(cur); }
+      else if (best.stamp && best.stamp.test(l)) cur = null;           // system line
+      else if (cur) cur.text += (cur.text ? '\n' : '') + l;
+    }
+    return { src: best.src, msgs: tidy(msgs) };
+  }
+  for (const l of lines) { const m = l.match(/^([^:：]{1,30})[:：]\s?(.+)$/); if (m) msgs.push({ t: '', sender: m[1].trim(), text: m[2] }); }
+  return { src: 'pasted', msgs: tidy(msgs) };
+}
+function tidy(msgs){
+  return msgs.map(m => ({ ...m, text: String(m.text).trim() })).filter(m => m.text && !MEDIA_RE.test(m.text));
+}
+function parseCSV(txt){
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i];
+    if (q) { if (c === '"') { if (txt[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+    else if (c !== '\r') cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  if (rows.length < 2) return [];
+  const head = rows[0].map(h => h.trim());
+  return rows.slice(1).filter(r => r.length > 1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i]])));
+}
+const K_TEXT = ['strcontent','content','text','message','msg','body','parsedcontent','rawcontent'];
+const K_SENDER = ['sendername','senderdisplayname','sender_name','displayname','nickname','sender','talker','from','name','remark','senderusername'];
+const K_ME = ['issender','is_sender','issend','is_send','isself','is_self','fromme','from_me','ismine','is_mine'];
+const K_TIME = ['strtime','formattedtime','datetime','time','createtime','create_time','timestamp','date'];
+const K_TYPE = ['type','localtype','local_type','msgtype','msg_type'];
+function rowsToMsgs(rows){
+  rows = rows.filter(r => r && typeof r === 'object');
+  if (!rows.length) return { src: 'table', msgs: [], hasMe: false };
+  const keys = {}; for (const r of rows.slice(0, 50)) for (const k of Object.keys(r)) keys[k.toLowerCase()] = k;
+  const pick = c => { for (const k of c) if (k in keys) return keys[k]; return null; };
+  const kt = pick(K_TEXT), ks = pick(K_SENDER), km = pick(K_ME), kd = pick(K_TIME), ky = pick(K_TYPE);
+  if (!kt) return { src: 'table', msgs: [], hasMe: false };
+  const msgs = [];
+  for (const r of rows) {
+    let text = r[kt]; if (text == null || typeof text === 'object') continue;
+    if (ky && r[ky] != null && r[ky] !== '') {
+      const ty = String(r[ky]).trim();
+      if (/^\d+$/.test(ty) ? ty !== '1' : !/text|文本|文字/i.test(ty)) continue;
+    }
+    let t = kd ? r[kd] : '';
+    if (/^\d{9,13}$/.test(String(t))) { const n = Number(t); t = new Date(n < 1e11 ? n * 1000 : n).toISOString().slice(0, 16).replace('T', ' '); }
+    const m = { t: String(t ?? ''), sender: ks ? String(r[ks] ?? '') : '', text: String(text) };
+    if (km) { const v = String(r[km]).toLowerCase(); m.me = v === '1' || v === 'true'; if (!ks) m.sender = m.me ? 'me' : 'other'; }
+    msgs.push(m);
+  }
+  return { src: 'table', msgs: tidy(msgs), hasMe: !!km };
+}
+function findRows(j){
+  if (Array.isArray(j)) return j;
+  let best = [];
+  const walk = (o, d) => { if (!o || typeof o !== 'object' || d > 3) return;
+    for (const v of Object.values(o)) { if (Array.isArray(v)) { if (v.length > best.length && typeof v[0] === 'object') best = v; } else walk(v, d + 1); } };
+  walk(j, 0); return best;
+}
+function parseAny(txt){
+  const s = cleanTxt(txt).trim();
+  if (s[0] === '[' || s[0] === '{') {
+    try { return rowsToMsgs(findRows(JSON.parse(s))); } catch (e) {
+      const rows = s.split('\n').map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(Boolean);
+      if (rows.length > 1) return rowsToMsgs(rows);
+    }
+  }
+  const first = s.split('\n', 1)[0];
+  if (first.split(',').length >= 3 && new RegExp('(^|,)"?(' + K_TEXT.join('|') + ')"?(,|$)', 'i').test(first)) return rowsToMsgs(parseCSV(s));
+  return parseText(s);
+}
+async function unzipText(buf){
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let i = buf.byteLength - 22; for (; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) break;
+  if (i < 0) throw new Error('bad zip');
+  const n = dv.getUint16(i + 10, true); let p = dv.getUint32(i + 16, true), best = null;
+  for (let k = 0; k < n && dv.getUint32(p, true) === 0x02014b50; k++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nl));
+    if (/\.(txt|json|csv)$/i.test(name) && (!best || csize > best.csize)) best = { method, csize, off };
+    p += 46 + nl + el + cl;
+  }
+  if (!best) throw new Error('no text file in zip');
+  const start = best.off + 30 + dv.getUint16(best.off + 26, true) + dv.getUint16(best.off + 28, true);
+  const data = u8.subarray(start, start + best.csize);
+  if (best.method === 0) return new TextDecoder().decode(data);
+  const ds = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return await new Response(ds).text();
+}
+async function bufToText(buf){
+  const u8 = new Uint8Array(buf);
+  if (u8[0] === 0x50 && u8[1] === 0x4b) return await unzipText(buf);
+  if (u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  return new TextDecoder('utf-8').decode(buf);
+}
+function escRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function mask(text, words, lang){
+  const L = lang === 'en' ? { u: '[link]', e: '[email]', n: '[number]', w: '[hidden]' } : { u: '[链接]', e: '[邮箱]', n: '[号码]', w: '[隐去]' };
+  let s = String(text).replace(/https?:\/\/\S+|www\.\S+/gi, L.u).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, L.e).replace(/(?<!\d)\+?\d[\d\s-]{6,}\d(?!\d)/g, L.n);
+  for (const w of (words || []).filter(w => w && w.length >= 2).sort((a, b) => b.length - a.length)) s = s.replace(new RegExp(/^[\x20-\x7e]+$/.test(w) ? '\\b' + escRe(w) + '\\b' : escRe(w), 'gi'), L.w);
+  return s;
+}
+/* chats: {pid: [{t,sender,text,me}]}; returns {items, reserve} */
+function buildTasks(chats, opt){
+  const o = Object.assign({ perDir: PER_DIR, reserve: RESERVE, words: {}, lang: 'zh', rng: Math.random }, opt || {});
+  const cover = { sent: new Map(), received: new Map() }, cands = [];
+  for (const [pid, all] of Object.entries(chats)) {
+    const pool = all.slice(-POOL);
+    pool.forEach((m, idx) => {
+      if (idx < 1 || m.text.length > MAX_LEN) return;
+      const raw = findEmojis(m.text); if (!raw.length) return;
+      const dir = m.me ? 'sent' : 'received', seen = new Map();
+      for (const r of raw) { const k = emoKey(r); if (!seen.has(k)) seen.set(k, r); }
+      for (const k of seen.keys()) { if (!cover[dir].has(k)) cover[dir].set(k, new Set()); cover[dir].get(k).add(pid); }
+      cands.push({ pid, dir, idx, pool, emos: [...seen.entries()] });
+    });
+  }
+  const items = [], reserve = [];
+  const mk = c => {
+    const w = o.words[c.pid] || [], mm = m => ({ s: m.me ? 'me' : 'other', text: mask(m.text, w, o.lang), t: m.t });
+    return { id: c.pid + '-' + c.dir[0] + c.idx, pid: c.pid, dir: c.dir, emoji: c.key, raw: c.raw, n_partners_with_emoji: c.cov,
+      text: mask(c.pool[c.idx].text, w, o.lang), t: c.pool[c.idx].t,
+      before: c.pool.slice(Math.max(0, c.idx - CTX_BEFORE), c.idx).map(mm), after: c.pool.slice(c.idx + 1, c.idx + 1 + CTX_AFTER).map(mm), l: {} };
+  };
+  for (const pid of Object.keys(chats)) for (const dir of ['sent', 'received']) {
+    const cs = cands.filter(c => c.pid === pid && c.dir === dir);
+    for (const c of cs) {
+      let b = null; for (const [k, r] of c.emos) { const cov = cover[dir].get(k).size + o.rng() * 0.01; if (!b || cov > b.cov) b = { k, r, cov }; }
+      c.key = b.k; c.raw = b.r; c.cov = Math.floor(b.cov); c.score = c.cov + 0.3 * c.idx / c.pool.length + 0.5 * o.rng();
+    }
+    cs.sort((a, b) => b.score - a.score);
+    const chosen = [], per = new Map(), want = o.perDir + o.reserve;
+    for (const cap of [3, 5, 1e9]) for (const c of cs) {
+      if (chosen.length >= want) break;
+      if (chosen.includes(c) || (per.get(c.key) || 0) >= cap || chosen.some(x => Math.abs(x.idx - c.idx) < 3)) continue;
+      chosen.push(c); per.set(c.key, (per.get(c.key) || 0) + 1);
+    }
+    items.push(...chosen.slice(0, o.perDir).sort((a, b) => a.idx - b.idx).map(mk));
+    reserve.push(...chosen.slice(o.perDir).map(mk));
+  }
+  return { items, reserve };
+}
+if (typeof module !== 'undefined') module.exports = { findEmojis, emoKey, parseText, parseCSV, rowsToMsgs, parseAny, mask, buildTasks, unzipText, bufToText };
+</script>
+
+<script>
+/* ---------- UI ---------- */
+const PM = location.hash === '#partner', KEY = 'emoji_annot_v1' + (PM ? '_partner' : ''), VERSION = '0.2';
+window.addEventListener('hashchange', () => location.reload());
+const O = {
+  age: [['18-25','18–25','18–25'],['26-35','26–35','26–35'],['36-50','36–50','36–50'],['50+','50 以上','over 50']],
+  page: [['<18','18 以下','under 18'],['18-25','18–25','18–25'],['26-35','26–35','26–35'],['36-50','36–50','36–50'],['50+','50 以上','over 50'],['?','不确定','not sure']],
+  gender: [['f','女','female'],['m','男','male'],['o','其他','other'],['na','不愿透露','prefer not to say']],
+  job: [['student','学生','student'],['employed','在职','employed'],['other','其他','other']],
+  role: [['partner','伴侣或暧昧对象','partner / romantic interest'],['friend','同龄密友','close friend of similar age'],['elder','父母或长辈家人','parent / older family member'],['peer','平级同事或同学','peer colleague / classmate'],['superior','上级、导师或老师','boss / advisor / teacher'],['distant','不熟的人（客户、刚认识的人等）','someone not close (client, new contact…)'],['other','其他','other']],
+  known: [['<1','不到 1 年','under 1 year'],['1-3','1–3 年','1–3 years'],['3-10','3–10 年','3–10 years'],['10+','10 年以上','over 10 years']],
+  freq: [['daily','几乎每天','almost daily'],['weekly','每周','weekly'],['monthly','每月','monthly'],['rare','更少','less often']],
+  target: [['partner','对方','the other person'],['self','我自己','myself'],['topic','正在聊的事','the thing being discussed'],['none','没有特别指向，只是语气','nothing in particular, just tone']],
+  targetR: [['partner','我','me'],['self','对方自己','themselves'],['topic','正在聊的事','the thing being discussed'],['none','没有特别指向，只是语气','nothing in particular, just tone']],
+};
+const T = {
+  title: ['Emoji 标注', 'Emoji annotation'],
+  intro: ['这个工具请你对自己聊天记录里的一些 emoji 做标注：你发出去的，标你当时想表达什么；你收到的，标你觉得对方想表达什么。', 'This tool asks you to label some emoji in your own chats: for ones you sent, what you meant; for ones you received, what you think the other person meant.'],
+  local: ['聊天记录只在这台设备的浏览器里处理，不会上传。最后你会得到一个文件，里面只有被选中的消息和前后的少量上下文，由你自己决定是否提交。', 'Your chats are processed only in this browser and are never uploaded. At the end you get one file containing only the selected messages and a little surrounding context; you decide whether to submit it.'],
+  consent: ['我了解以上说明，并确认可以提供这些聊天内容用于研究。', 'I understand the above and confirm that I may provide this chat content for research.'],
+  about: ['关于你', 'About you'], code: ['参与者编号（研究人员给你的）', 'Participant code (given by the researchers)'],
+  age: ['年龄段', 'Age group'], gender: ['性别', 'Gender'], job: ['身份', 'Occupation'],
+  next: ['下一步', 'Next'], back: ['上一步', 'Back'], pick: ['请选择', 'Select'],
+  partners: ['聊天对象', 'Chat partners'], pHint: ['请依次添加 6 个对象，每个对象导入一段一对一的聊天记录。全部添加完再开始标注。', 'Add 6 partners one by one, each with one one-to-one chat export. Start labelling after all are added.'],
+  addP: ['添加一个对象', 'Add a partner'], role: ['对方是你的', 'This person is your'], close: ['你们有多亲近（1 很疏远，7 非常亲近）', 'How close are you (1 distant, 7 very close)'],
+  pAge: ['对方年龄段', "Their age group"], pGender: ['对方性别', 'Their gender'], known: ['认识多久', 'Known for'], freq: ['聊天频率', 'Chat frequency'],
+  load: ['导入聊天记录', 'Load the chat'], file: ['选择文件（WhatsApp 导出的 .txt/.zip，或微信导出的 .txt/.json/.csv）', 'Choose a file (WhatsApp .txt/.zip export, or WeChat .txt/.json/.csv export)'],
+  paste: ['或者把聊天内容粘贴到这里', 'or paste the chat text here'], parse: ['解析粘贴的内容', 'Parse pasted text'],
+  parsed: ['读到 {n} 条文字消息，其中 {e} 条带 emoji。', 'Read {n} text messages, {e} of them with emoji.'],
+  who: ['哪一个是你？', 'Which one is you?'], msgs: ['条', 'messages'],
+  notTwo: ['这段记录里有 {n} 个发言人，看起来不是一对一聊天，请检查。', 'This export has {n} senders, so it does not look like a one-to-one chat. Please check.'],
+  failed: ['没能读出消息。请确认文件格式，或改用粘贴。', 'Could not read any messages. Check the file format or paste the text instead.'],
+  few: ['带 emoji 的消息很少（发出 {s} 条，收到 {r} 条），可能凑不满 10 + 10 条。', 'Few messages with emoji (sent {s}, received {r}); there may not be enough for 10 + 10.'],
+  save: ['保存这个对象', 'Save this partner'], cancel: ['取消', 'Cancel'], del: ['删除', 'Remove'],
+  words: ['需要隐去的词（名字、昵称、地名、单位等，每行一个）', 'Words to hide (names, nicknames, places, organisations…; one per line)'],
+  wordsHint: ['网址、邮箱和长数字会自动隐去，双方的昵称也会自动加入。', 'Links, emails and long numbers are hidden automatically, and both display names are added for you.'],
+  start: ['生成标注任务并开始', 'Generate tasks and start'], need: ['至少添加 2 个对象才能开始。', 'Add at least 2 partners to start.'],
+  lost: ['页面刷新后聊天记录不会保留，需要重新导入这些对象：', 'Chats are not kept after a page reload. Please load these partners again:'],
+  sent: ['你发的', 'You sent'], received: ['你收到的', 'You received'],
+  tapHide: ['点一下上下文里的某条消息，可以把它隐去。', 'Tap any context message to hide it.'],
+  after: ['之后的消息（只帮你回忆）', 'Later messages (only to help you remember)'], hidden: ['（已隐去）', '(hidden)'],
+  qS: ['在这条消息里，你用 {e} 想表达什么？', 'In this message, what did you mean by {e}?'],
+  qR: ['在这条消息里，你觉得对方用 {e} 想表达什么？', 'In this message, what do you think they meant by {e}?'],
+  q1: ['1. 褒贬', '1. Positive or negative'], neg: ['很贬 / 很负面', 'very negative'], pos: ['很褒 / 很正面', 'very positive'],
+  q2: ['2. 这个态度主要是冲着谁或什么', '2. Who or what is this attitude mainly about'],
+  q3S: ['3. 把这个 emoji 换成一句话，你想说的是', '3. Replace the emoji with one sentence: what you were saying'],
+  q3R: ['3. 把这个 emoji 换成一句话，你觉得对方想说的是', '3. Replace the emoji with one sentence: what you think they were saying'],
+  q4: ['4. 你对这个判断有多大把握', '4. How sure are you'], unsure: ['没把握', 'not sure'], sure: ['非常确定', 'very sure'],
+  swap: ['换一条（不想提供或记不清）', 'Swap (do not want to share / cannot recall)'], noSwap: ['没有可换的了，这条将被跳过。', 'Nothing left to swap in; this one will be skipped.'],
+  prev: ['上一条', 'Previous'], nextI: ['保存，下一条', 'Save & next'], fill: ['请先完成 4 项。', 'Please complete all 4 items first.'],
+  done: ['标注完成', 'All done'], doneHint: ['请下载结果文件，并按研究人员的要求提交。文件里没有双方的名字，但请你再检查一遍内容。', 'Download the result file and submit it as the researchers asked. It contains no names, but please check the content once more.'],
+  dl: ['下载结果文件', 'Download result file'], share: ['用其他应用发送', 'Send with another app'], review: ['回去检查', 'Go back and review'],
+  reset: ['清空并重新开始', 'Clear and start over'], resetQ: ['确定清空这台设备上的全部标注吗？', 'Clear all annotations on this device?'],
+  count: ['已标 {a} / {n}', '{a} / {n} labelled'],
+  iAmPartner: ['我是被邀请来标注的对方 →', 'I was invited to label as the other person →'], backMain: ['← 我是参与者本人', '← I am the main participant'],
+  pIntro: ['你的聊天对象参加了一项关于 emoji 的研究，并选了你们聊天里的一些消息。请你也标一遍：你发的，标你当时想表达什么；对方发的，标你觉得对方想表达什么。你看不到对方的标注，对方也看不到你的。', 'Someone you chat with is taking part in a study on emoji and selected some messages from your chat. Please label them too: for ones you sent, what you meant; for ones they sent, what you think they meant. You cannot see their labels and they cannot see yours.'],
+  pConsent: ['我看过这些消息后，同意把它们和我的标注用于研究。不同意的消息我可以跳过或隐去。', 'After seeing these messages, I agree to their use, with my labels, for research. I can skip or hide any message I do not agree to.'],
+  pFile: ['选择对方发给你的文件', 'Choose the file they sent you'], pLoaded: ['已载入 {n} 条待标注的消息。', 'Loaded {n} messages to label.'],
+  badPkg: ['这不是对方生成的文件，请检查。', 'This is not the file generated for you. Please check.'],
+  invited: ['受邀标注', 'invited'], skip: ['跳过这条（不同意提供或记不清）', 'Skip (do not agree to share / cannot recall)'], begin: ['开始标注', 'Start'],
+  pkgT: ['下一步：请每一位对方也标一遍（必做）', 'Next step: ask each partner to label too (required)'],
+  pkgHint: ['为某个对象生成一个文件，发给对方。对方打开本页面，点"我是被邀请来标注的对方"，选这个文件即可。文件里只有你们之间被选中的消息，不含你的标注。', 'Generate a file for one partner and send it to them. They open this page, tap "I was invited to label as the other person" and choose the file. It contains only the selected messages between you two, without your labels.'],
+  pDoneHint: ['请下载结果文件，并直接交给研究人员（不要发给对方）。', 'Download the result file and send it directly to the researchers (not to the other person).'],
+};
+let S = { lang: 'zh', step: 0, consent: false, p: { code: '', age: '', gender: '', job: '' }, partners: [], items: [], reserve: [], idx: 0 };
+let D = null;            // partner draft
+const CH = {};           // in-memory chats by pid
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.partners) S = s; } catch (e) {}
+const $ = document.getElementById('app');
+const li = () => S.lang === 'en' ? 1 : 0;
+const t = (k, v) => { let s = T[k][li()]; if (v) for (const [a, b] of Object.entries(v)) s = s.replace('{' + a + '}', b); return s; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const lab = (list, v) => { const o = O[list].find(o => o[0] === v); return o ? o[1 + li()] : v; };
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+const sel = (bind, list, val) => `<select data-b="${bind}"><option value="">${t('pick')}</option>${O[list].map(o => `<option value="${o[0]}"${o[0] === val ? ' selected' : ''}>${esc(o[1 + li()])}</option>`).join('')}</select>`;
+const opts = (act, vals, cur, labs) => `<div class="opts">${vals.map((v, i) => `<button data-a="${act}" data-v="${v}" class="${String(cur) === String(v) ? 'on' : ''}">${esc(labs ? labs[i] : v)}</button>`).join('')}</div>`;
+
+function render(){
+  document.documentElement.lang = S.lang;
+  const head = `<div class="top"><h1>${t('title')}</h1><button class="lang" data-a="lang">${S.lang === 'zh' ? 'English' : '中文'}</button></div>`;
+  $.innerHTML = head + [PM ? vIntroP : vIntro, vPartners, vAnn, vDone][S.step]();
+  const tg = document.querySelector('.b.tg'); if (tg) { const c = tg.parentElement; c.scrollTop = tg.offsetTop + tg.offsetHeight - c.clientHeight + 12; }
+  persist();
+}
+function vIntro(){
+  const p = S.p, ok = S.consent && p.code.trim() && p.age && p.gender && p.job;
+  return `<div class="card"><p>${t('intro')}</p><p>${t('local')}</p>
+    <p><label style="color:inherit;font-size:16px"><input type="checkbox" data-b="S.consent"${S.consent ? ' checked' : ''}> ${t('consent')}</label></p></div>
+  <div class="card"><h2 style="margin-top:0">${t('about')}</h2>
+    <label>${t('code')}</label><input type="text" data-b="S.p.code" value="${esc(p.code)}">
+    <label>${t('age')}</label>${sel('S.p.age', 'age', p.age)}
+    <label>${t('gender')}</label>${sel('S.p.gender', 'gender', p.gender)}
+    <label>${t('job')}</label>${sel('S.p.job', 'job', p.job)}</div>
+  <div class="row"><a href="#partner">${t('iAmPartner')}</a><span class="grow"></span><button class="pri" data-a="go" data-v="1"${ok ? '' : ' disabled'}>${t('next')}</button></div>`;
+}
+function vIntroP(){
+  const ok = S.consent && S.pclose && S.items.length;
+  return `<div class="card"><p>${t('pIntro')}</p><p>${t('local')}</p>
+    <label>${t('pFile')}</label><input type="file" id="pf" accept=".json,application/json">
+    ${S.badPkg ? `<p class="warn">${t('badPkg')}</p>` : ''}${S.items.length ? `<p>${t('pLoaded', { n: S.items.length })}</p>` : ''}
+    <label>${t('close')}</label>${opts('pclose', [1, 2, 3, 4, 5, 6, 7], S.pclose)}
+    <p><label style="color:inherit;font-size:16px"><input type="checkbox" data-b="S.consent"${S.consent ? ' checked' : ''}> ${t('pConsent')}</label></p></div>
+  <div class="row"><a href="#">${t('backMain')}</a><span class="grow"></span><button class="pri" data-a="go" data-v="2"${ok ? '' : ' disabled'}>${t('begin')}</button></div>`;
+}
+function vPartners(){
+  const missing = S.partners.filter(p => !CH[p.pid]);
+  let h = `<p class="mut">${t('pHint')}</p>`;
+  if (S.partners.length) h += `<div class="card"><table>${S.partners.map(p => `<tr><td>${esc(lab('role', p.role))}</td><td class="mut">${CH[p.pid] ? p.n_messages + ' ' + t('msgs') + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : '—'}</td><td style="text-align:right"><button data-a="delP" data-v="${p.pid}">${t('del')}</button></td></tr>`).join('')}</table></div>`;
+  if (missing.length) h += `<p class="warn">${t('lost')} ${missing.map(p => esc(lab('role', p.role))).join('、')}</p>`;
+  if (D) h += vDraft();
+  else h += `<p><button data-a="newP">＋ ${t('addP')}</button></p>`;
+  const can = S.partners.length >= 2 && !missing.length && !D;
+  h += `<div class="row" style="margin-top:18px"><button data-a="go" data-v="0">${t('back')}</button><span class="grow"></span><button class="pri" data-a="start"${can ? '' : ' disabled'}>${t('start')}</button></div>`;
+  if (S.partners.length < 2) h += `<p class="mut">${t('need')}</p>`;
+  return h;
+}
+function vDraft(){
+  let h = `<div class="card"><h2 style="margin-top:0">${t('addP')}</h2>
+    <label>${t('role')}</label>${sel('D.role', 'role', D.role)}
+    <label>${t('close')}</label>${opts('close', [1, 2, 3, 4, 5, 6, 7], D.close)}
+    <label>${t('pAge')}</label>${sel('D.age', 'page', D.age)}
+    <label>${t('pGender')}</label>${sel('D.gender', 'gender', D.gender)}
+    <label>${t('known')}</label>${sel('D.known', 'known', D.known)}
+    <label>${t('freq')}</label>${sel('D.freq', 'freq', D.freq)}
+    <h2>${t('load')}</h2><label>${t('file')}</label><input type="file" id="f" accept=".txt,.zip,.json,.jsonl,.csv,text/plain,application/zip,application/json,text/csv">
+    <label>${t('paste')}</label><textarea data-b="D.paste">${esc(D.paste || '')}</textarea><p><button data-a="paste">${t('parse')}</button></p>`;
+  if (D.err) h += `<p class="warn">${t('failed')}</p>`;
+  if (D.msgs) {
+    const e = D.msgs.filter(m => findEmojis(m.text).length).length;
+    h += `<p>${t('parsed', { n: D.msgs.length, e })}</p>`;
+    if (D.senders.length !== 2) h += `<p class="warn">${t('notTwo', { n: D.senders.length })}</p>`;
+    if (!D.hasMe) h += `<label>${t('who')}</label><div class="opts">${D.senders.slice(0, 6).map((s, i) => `<button data-a="me" data-v="${i}" class="${D.me === i ? 'on' : ''}">${esc(s[0])}（${s[1]}）</button>`).join('')}</div>`;
+    if (D.me != null || D.hasMe) {
+      const c = countDir(draftMsgs());
+      if (c.s < 10 || c.r < 10) h += `<p class="warn">${t('few', c)}</p>`;
+      h += `<label>${t('words')}</label><textarea data-b="D.words">${esc(D.words)}</textarea><p class="mut">${t('wordsHint')}</p>`;
+    }
+  }
+  const ok = D.role && D.close && D.age && D.gender && D.known && D.freq && D.msgs && (D.hasMe || D.me != null);
+  return h + `<div class="row"><button data-a="cancelP">${t('cancel')}</button><span class="grow"></span><button class="pri" data-a="saveP"${ok ? '' : ' disabled'}>${t('save')}</button></div></div>`;
+}
+function draftMsgs(){ return D.hasMe ? D.msgs : D.msgs.map(m => ({ ...m, me: m.sender === D.senders[D.me][0] })); }
+function countDir(ms){ let s = 0, r = 0; for (const m of ms) if (findEmojis(m.text).length) m.me ? s++ : r++; return { s, r }; }
+function setParsed(res){
+  D.err = !res.msgs.length; if (D.err) { D.msgs = null; return render(); }
+  D.msgs = res.msgs; D.src = res.src; D.hasMe = !!res.hasMe; D.me = null;
+  const c = new Map(); for (const m of res.msgs) c.set(m.sender, (c.get(m.sender) || 0) + 1);
+  D.senders = [...c.entries()].sort((a, b) => b[1] - a[1]);
+  D.words = D.senders.map(s => s[0]).filter(s => /[^\x00-\x7f]/.test(s) ? s.length >= 2 : s.length >= 3).join('\n');
+  render();
+}
+function hl(text, raw){ const e = esc(text); return raw ? e.split(esc(raw)).join('<mark>' + esc(raw) + '</mark>') : e; }
+function vAnn(){
+  const it = S.items[S.idx], pr = S.partners.find(p => p.pid === it.pid), l = it.l, sent = it.dir === 'sent';
+  const done = S.items.filter(complete).length;
+  const bub = (m, i, k) => `<div class="b ${m.s === 'me' ? 'me' : 'ot'}${m.x ? ' x' : ''}" data-a="redact" data-v="${k}${i}">${m.x ? t('hidden') : esc(m.text)}</div>`;
+  return `<div class="bar"><i style="width:${100 * done / S.items.length}%"></i></div>
+  <p class="mut">${t('count', { a: done, n: S.items.length })} · #${S.idx + 1}</p>
+  <p><span class="chip">${PM ? t('invited') : esc(lab('role', pr.role))}</span><span class="chip">${t(it.dir)}</span></p>
+  <div class="chat">${it.before.map((m, i) => bub(m, i, 'b')).join('')}
+    <div class="b tg ${sent ? 'me' : 'ot'}">${hl(it.text, it.raw)}</div>
+    ${it.after.length ? `<div class="sep">${t('after')}</div>` + it.after.map((m, i) => bub(m, i, 'a')).join('') : ''}</div>
+  <p class="mut">${t('tapHide')}</p>
+  <div class="card"><div class="big">${esc(it.raw)}</div><p><b>${t(sent ? 'qS' : 'qR', { e: esc(it.raw) })}</b></p>
+    <label>${t('q1')}</label>${opts('v', [-3, -2, -1, 0, 1, 2, 3], l.v, ['−3', '−2', '−1', '0', '+1', '+2', '+3'])}<div class="ends"><span>${t('neg')}</span><span>${t('pos')}</span></div>
+    <label>${t('q2')}</label><div class="opts" style="flex-direction:column">${O[sent ? 'target' : 'targetR'].map(o => `<button data-a="tg" data-v="${o[0]}" class="${l.tg === o[0] ? 'on' : ''}">${esc(o[1 + li()])}</button>`).join('')}</div>
+    <label>${t(sent ? 'q3S' : 'q3R')}</label><textarea data-b="L.para">${esc(l.para || '')}</textarea>
+    <label>${t('q4')}</label>${opts('conf', [1, 2, 3, 4, 5], l.conf)}<div class="ends"><span>${t('unsure')}</span><span>${t('sure')}</span></div></div>
+  <p><button data-a="swap">${t(PM ? 'skip' : 'swap')}</button></p>
+  <div class="row"><button data-a="prev"${S.idx ? '' : ' disabled'}>${t('prev')}</button><span class="grow"></span><button class="pri" data-a="nextI">${t('nextI')}</button></div>`;
+}
+const complete = it => it.skip || (it.l.v != null && it.l.tg && it.l.conf && (it.l.para || '').trim());
+function vDone(){
+  const pk = PM ? '' : `<div class="card"><h2 style="margin-top:0">${t('pkgT')}</h2><p class="mut">${t('pkgHint')}</p><div class="row">${S.partners.map(p => `<button data-a="pkg" data-v="${p.pid}">${esc(lab('role', p.role))}</button>`).join('')}</div></div>`;
+  return `<div class="card"><h2 style="margin-top:0">${t('done')}</h2><p>${t(PM ? 'pDoneHint' : 'doneHint')}</p>
+    <p class="mut">${t('count', { a: S.items.filter(complete).length, n: S.items.length })}</p>
+    <div class="row"><button class="pri" data-a="dl">${t('dl')}</button>${navigator.canShare ? `<button data-a="share">${t('share')}</button>` : ''}<button data-a="go" data-v="2">${t('review')}</button></div></div>${pk}
+  <p><button data-a="reset">${t('reset')}</button></p>`;
+}
+function pkgFile(pid){
+  const fl = m => ({ s: m.s === 'me' ? 'other' : 'me', text: m.x ? '[REDACTED]' : m.text, t: m.t }), code = S.p.code.trim();
+  const items = S.items.filter(it => it.pid === pid && !it.skip).map(it => ({ id: it.id, pid, dir: it.dir === 'sent' ? 'received' : 'sent', emoji: it.emoji, raw: it.raw, text: it.text, t: it.t, before: it.before.map(fl), after: it.after.map(fl) }));
+  return new File([JSON.stringify({ kind: 'partner_package', tool_version: VERSION, participant_code: code, pid, items })], 'for_partner_' + (code.replace(/\W+/g, '_') || 'x') + '_' + pid + '.json', { type: 'application/json' });
+}
+function dlFile(f){ const u = URL.createObjectURL(f), l = document.createElement('a'); l.href = u; l.download = f.name; document.body.appendChild(l); l.click(); l.remove(); }
+function exportObj(){
+  if (PM) { const hid = a => a.map((m, i) => m.x ? i : -1).filter(i => i >= 0);
+    return { kind: 'partner_labels', tool_version: VERSION, exported_at: new Date().toISOString(), lang: S.lang, participant_code: S.pkg.code, partner: S.pkg.pid, closeness_by_partner: S.pclose,
+      items: S.items.map(it => ({ id: it.id, direction: it.dir, emoji: it.emoji, skipped: !!it.skip, hidden_before: hid(it.before), hidden_after: hid(it.after),
+        labels: it.skip ? null : { valence: it.l.v, target: it.l.tg, paraphrase: it.l.para.trim(), confidence: it.l.conf } })) }; }
+  const red = m => ({ s: m.s, text: m.x ? '[REDACTED]' : m.text, t: m.t });
+  return { tool_version: VERSION, exported_at: new Date().toISOString(), lang: S.lang, participant: S.p,
+    partners: S.partners.map(({ words, ...p }) => p),
+    items: S.items.map(it => ({ id: it.id, partner: it.pid, direction: it.dir, emoji: it.emoji, emoji_raw: it.raw, n_partners_with_emoji: it.n_partners_with_emoji,
+      text: it.text, t: it.t, before: it.before.map(red), after: it.after.map(red), skipped: !!it.skip,
+      labels: it.skip ? null : { valence: it.l.v, target: it.l.tg, paraphrase: it.l.para.trim(), confidence: it.l.conf } })) };
+}
+function file(){ const n = PM ? 'partner_' + String(S.pkg.code).replace(/\W+/g, '_') + '_' + S.pkg.pid : 'emoji_' + (S.p.code.trim().replace(/\W+/g, '_') || 'x'); return new File([JSON.stringify(exportObj(), null, 1)], n + '.json', { type: 'application/json' }); }
+
+$.addEventListener('input', e => {
+  const b = e.target.dataset.b; if (!b) return;
+  const [root, ...path] = b.split('.'), val = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+  let o = root === 'S' ? S : root === 'D' ? D : S.items[S.idx].l;
+  while (path.length > 1) o = o[path.shift()];
+  o[path[0]] = val; persist();
+  if (e.target.tagName !== 'TEXTAREA' && e.target.type !== 'text') render();
+  else if (S.step === 0) { const btn = $.querySelector('[data-a=go]'); btn.disabled = !(S.consent && S.p.code.trim() && S.p.age && S.p.gender && S.p.job); }
+});
+$.addEventListener('change', async e => {
+  if (e.target.id === 'pf' && e.target.files[0]) {
+    try { const j = JSON.parse(await e.target.files[0].text()); if (j.kind !== 'partner_package' || !j.items.length) throw 0;
+      S.pkg = { code: j.participant_code, pid: j.pid }; S.items = j.items.map(it => ({ ...it, l: {} })); S.idx = 0; S.badPkg = false; } catch (err) { S.badPkg = true; }
+    return render();
+  }
+  if (e.target.id !== 'f' || !e.target.files[0]) return;
+  try { setParsed(parseAny(await bufToText(await e.target.files[0].arrayBuffer()))); } catch (err) { D.err = true; D.msgs = null; render(); }
+});
+$.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]'); if (!el || el.disabled) return;
+  const a = el.dataset.a, v = el.dataset.v, it = S.items[S.idx];
+  if (a === 'lang') S.lang = S.lang === 'zh' ? 'en' : 'zh';
+  else if (a === 'go') S.step = +v;
+  else if (a === 'newP') D = { role: '', close: null, age: '', gender: '', known: '', freq: '', msgs: null, senders: [], me: null, words: '' };
+  else if (a === 'cancelP') D = null;
+  else if (a === 'close') D.close = +v;
+  else if (a === 'pclose') S.pclose = +v;
+  else if (a === 'pkg') return dlFile(pkgFile(v));
+  else if (a === 'me') D.me = +v;
+  else if (a === 'paste') return setParsed(parseAny(D.paste || ''));
+  else if (a === 'saveP') {
+    const pid = 'P' + (Math.max(0, ...S.partners.map(p => +p.pid.slice(1))) + 1), ms = draftMsgs(), c = countDir(ms);
+    CH[pid] = ms;
+    S.partners.push({ pid, role: D.role, closeness: D.close, age: D.age, gender: D.gender, known: D.known, freq: D.freq, source: D.src, n_messages: ms.length, n_emoji_sent: c.s, n_emoji_received: c.r, words: D.words.split('\n').map(s => s.trim()).filter(Boolean) });
+    D = null;
+  }
+  else if (a === 'delP') { S.partners = S.partners.filter(p => p.pid !== v); delete CH[v]; }
+  else if (a === 'start') {
+    const r = buildTasks(CH, { words: Object.fromEntries(S.partners.map(p => [p.pid, p.words])), lang: S.lang });
+    S.items = r.items; S.reserve = r.reserve; S.idx = 0; S.step = S.items.length ? 2 : 1;
+  }
+  else if (a === 'v') it.l.v = +v;
+  else if (a === 'tg') it.l.tg = v;
+  else if (a === 'conf') it.l.conf = +v;
+  else if (a === 'redact') { const m = (v[0] === 'b' ? it.before : it.after)[+v.slice(1)]; m.x = !m.x; }
+  else if (a === 'swap') {
+    const k = S.reserve.findIndex(r => r.pid === it.pid && r.dir === it.dir);
+    if (k >= 0) S.items[S.idx] = S.reserve.splice(k, 1)[0];
+    else { if (!PM) alert(t('noSwap')); it.skip = true; if (S.idx < S.items.length - 1) S.idx++; else S.step = 3; }
+  }
+  else if (a === 'prev') S.idx--;
+  else if (a === 'nextI') {
+    if (!complete(it)) return alert(t('fill'));
+    if (S.idx < S.items.length - 1) S.idx = S.idx + 1; else if (S.items.every(complete)) S.step = 3; else S.idx = S.items.findIndex(x => !complete(x));
+  }
+  else if (a === 'dl') return dlFile(file());
+  else if (a === 'share') { const f = file(); if (navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(() => {}); return; }
+  else if (a === 'reset') { if (!confirm(t('resetQ'))) return; localStorage.removeItem(KEY); location.reload(); return; }
+  const nav = ['go', 'start', 'prev', 'nextI', 'swap', 'saveP', 'newP'].includes(a), y = window.scrollY;
+  render(); window.scrollTo(0, nav ? 0 : y);
+});
+if (S.step === 2 && !S.items.length) S.step = PM ? 0 : 1;
+if (PM && S.step === 1) S.step = 0;
+render();
+</script>
+</body>
+</html>
