@@ -191,7 +191,7 @@ function mask(text, words, lang){
 }
 /* chats: {pid: [{t,sender,text,me}]}; returns {items, reserve} */
 function buildTasks(chats, opt){
-  const o = Object.assign({ perDir: PER_DIR, reserve: RESERVE, words: {}, lang: 'zh', rng: Math.random }, opt || {});
+  const o = Object.assign({ perDir: PER_DIR, reserve: RESERVE, words: {}, lang: 'zh', rng: Math.random, prior: [] }, opt || {});
   const cover = { sent: new Map(), received: new Map() }, cands = [];
   for (const [pid, all] of Object.entries(chats)) {
     const pool = all.slice(-POOL);
@@ -204,6 +204,7 @@ function buildTasks(chats, opt){
       cands.push({ pid, dir, idx, pool, emos: [...seen.entries()] });
     });
   }
+  for (const pr of (o.prior || [])) for (const dir of ['sent', 'received']) for (const k of (pr[dir] || [])) { if (!cover[dir].has(k)) cover[dir].set(k, new Set()); cover[dir].get(k).add(pr.pid); }
   const items = [], reserve = [];
   const mk = c => {
     const w = o.words[c.pid] || [], mm = m => ({ s: m.me ? 'me' : 'other', text: mask(m.text, w, o.lang), t: m.t });
@@ -255,7 +256,7 @@ const T = {
   about: ['关于你', 'About you'], code: ['参与者编号（研究人员给你的）', 'Participant code (given by the researchers)'],
   age: ['年龄段', 'Age group'], gender: ['性别', 'Gender'], job: ['身份', 'Occupation'],
   next: ['下一步', 'Next'], back: ['上一步', 'Back'], pick: ['请选择', 'Select'],
-  partners: ['聊天对象', 'Chat partners'], pHint: ['请依次添加 6 个对象，每个对象导入一段一对一的聊天记录。全部添加完再开始标注。', 'Add 6 partners one by one, each with one one-to-one chat export. Start labelling after all are added.'],
+  partners: ['聊天对象', 'Chat partners'], pHint: ['每个对象导入一段一对一的聊天记录。可以先加一个对象、标完，之后再回来加下一个；进度保存在这台设备的浏览器里，全部标完后一起下载。', 'Load one one-to-one chat per partner. You can add one partner, finish labelling, and come back later to add the next; progress is kept in this browser, and everything is downloaded together at the end.'],
   addP: ['添加一个对象', 'Add a partner'], role: ['对方是你的', 'This person is your'], close: ['你们有多亲近（1 很疏远，7 非常亲近）', 'How close are you (1 distant, 7 very close)'],
   pAge: ['对方年龄段', "Their age group"], pGender: ['对方性别', 'Their gender'], known: ['认识多久', 'Known for'], freq: ['聊天频率', 'Chat frequency'],
   load: ['导入聊天记录', 'Load the chat'], file: ['选择文件（WhatsApp 导出的 .txt/.zip，或微信导出的 .txt/.json/.csv）', 'Choose a file (WhatsApp .txt/.zip export, or WeChat .txt/.json/.csv export)'],
@@ -268,8 +269,8 @@ const T = {
   save: ['保存这个对象', 'Save this partner'], cancel: ['取消', 'Cancel'], del: ['删除', 'Remove'],
   words: ['需要隐去的词（名字、昵称、地名、单位等，每行一个）', 'Words to hide (names, nicknames, places, organisations…; one per line)'],
   wordsHint: ['网址、邮箱和长数字会自动隐去，双方的昵称也会自动加入。', 'Links, emails and long numbers are hidden automatically, and both display names are added for you.'],
-  start: ['生成标注任务并开始', 'Generate tasks and start'], need: ['至少添加 2 个对象才能开始。', 'Add at least 2 partners to start.'],
-  lost: ['页面刷新后聊天记录不会保留，需要重新导入这些对象：', 'Chats are not kept after a page reload. Please load these partners again:'],
+  start: ['开始标注新加的对象', 'Start labelling the new partner(s)'], cont: ['继续标注', 'Continue labelling'], more: ['＋ 再添加一个对象', '＋ Add another partner'], plist: ['对象列表', 'Partner list'], noEmo: ['没有可标的 emoji 消息', 'no emoji messages to label'], delQ: ['删除这个对象会同时删除它已标的内容，确定吗？', 'Removing this partner also removes its labels. Continue?'],
+  lost: ['这些对象还没开始标注，但页面刷新后聊天记录没有保留，请删除后重新添加：', 'These partners were not started and their chats were lost on reload. Please remove and add them again:'],
   sent: ['你发的', 'You sent'], received: ['你收到的', 'You received'],
   tapHide: ['点一下上下文里的某条消息，可以把它隐去。', 'Tap any context message to hide it.'],
   after: ['之后的消息（只帮你回忆）', 'Later messages (only to help you remember)'], hidden: ['（已隐去）', '(hidden)'],
@@ -336,16 +337,18 @@ function vIntroP(){
     <p><label style="color:inherit;font-size:16px"><input type="checkbox" data-b="S.consent"${S.consent ? ' checked' : ''}> ${t('pConsent')}</label></p></div>
   <div class="row"><a href="#">${t('backMain')}</a><span class="grow"></span><button class="pri" data-a="go" data-v="2"${ok ? '' : ' disabled'}>${t('begin')}</button></div>`;
 }
+const hasItems = pid => S.items.some(i => i.pid === pid);
+const pending = () => S.partners.filter(p => CH[p.pid] && !hasItems(p.pid) && !p.empty);
 function vPartners(){
-  const missing = S.partners.filter(p => !CH[p.pid]);
+  const missing = S.partners.filter(p => !CH[p.pid] && !hasItems(p.pid) && !p.empty), pend = pending();
+  const st = p => { const its = S.items.filter(i => i.pid === p.pid); return its.length ? its.filter(complete).length + ' / ' + its.length : p.empty ? t('noEmo') : CH[p.pid] ? p.n_messages + ' ' + t('msgs') + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : '—'; };
   let h = `<p class="mut">${t('pHint')}</p>`;
-  if (S.partners.length) h += `<div class="card"><table>${S.partners.map(p => `<tr><td>${esc(lab('role', p.role))}</td><td class="mut">${CH[p.pid] ? p.n_messages + ' ' + t('msgs') + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : '—'}</td><td style="text-align:right"><button data-a="delP" data-v="${p.pid}">${t('del')}</button></td></tr>`).join('')}</table></div>`;
+  if (S.partners.length) h += `<div class="card"><table>${S.partners.map(p => `<tr><td>${esc(lab('role', p.role))}</td><td class="mut">${st(p)}</td><td style="text-align:right"><button data-a="delP" data-v="${p.pid}">${t('del')}</button></td></tr>`).join('')}</table></div>`;
   if (missing.length) h += `<p class="warn">${t('lost')} ${missing.map(p => esc(lab('role', p.role))).join('、')}</p>`;
   if (D) h += vDraft();
   else h += `<p><button data-a="newP">＋ ${t('addP')}</button></p>`;
-  const can = S.partners.length >= 2 && !missing.length && !D;
-  h += `<div class="row" style="margin-top:18px"><button data-a="go" data-v="0">${t('back')}</button><span class="grow"></span><button class="pri" data-a="start"${can ? '' : ' disabled'}>${t('start')}</button></div>`;
-  if (S.partners.length < 2) h += `<p class="mut">${t('need')}</p>`;
+  const can = !D && (pend.length || S.items.length);
+  h += `<div class="row" style="margin-top:18px"><button data-a="go" data-v="0">${t('back')}</button><span class="grow"></span>${S.items.length && S.items.every(complete) && !pend.length ? `<button data-a="go" data-v="3">${t('done')}</button>` : ''}<button class="pri" data-a="start"${can ? '' : ' disabled'}>${t(pend.length || !S.items.length ? 'start' : 'cont')}</button></div>`;
   return h;
 }
 function vDraft(){
@@ -389,7 +392,7 @@ function vAnn(){
   const done = S.items.filter(complete).length;
   const bub = (m, i, k) => `<div class="b ${m.s === 'me' ? 'me' : 'ot'}${m.x ? ' x' : ''}" data-a="redact" data-v="${k}${i}">${m.x ? t('hidden') : esc(m.text)}</div>`;
   return `<div class="bar"><i style="width:${100 * done / S.items.length}%"></i></div>
-  <p class="mut">${t('count', { a: done, n: S.items.length })} · #${S.idx + 1}</p>
+  <div class="row"><span class="mut grow">${t('count', { a: done, n: S.items.length })} · #${S.idx + 1}</span>${PM ? '' : `<button class="lang" data-a="go" data-v="1">${t('plist')}</button>`}</div>
   <p><span class="chip">${PM ? t('invited') : esc(lab('role', pr.role))}</span><span class="chip">${t(it.dir)}</span></p>
   <div class="chat">${it.before.map((m, i) => bub(m, i, 'b')).join('')}
     <div class="b tg ${sent ? 'me' : 'ot'}">${hl(it.text, it.raw)}</div>
@@ -408,7 +411,7 @@ function vDone(){
   const pk = PM ? '' : `<div class="card"><h2 style="margin-top:0">${t('pkgT')}</h2><p class="mut">${t('pkgHint')}</p><div class="row">${S.partners.map(p => `<button data-a="pkg" data-v="${p.pid}">${esc(lab('role', p.role))}</button>`).join('')}</div></div>`;
   return `<div class="card"><h2 style="margin-top:0">${t('done')}</h2><p>${t(PM ? 'pDoneHint' : 'doneHint')}</p>
     <p class="mut">${t('count', { a: S.items.filter(complete).length, n: S.items.length })}</p>
-    <div class="row"><button class="pri" data-a="dl">${t('dl')}</button>${navigator.canShare ? `<button data-a="share">${t('share')}</button>` : ''}<button data-a="go" data-v="2">${t('review')}</button></div></div>${pk}
+    <div class="row"><button class="pri" data-a="dl">${t('dl')}</button>${navigator.canShare ? `<button data-a="share">${t('share')}</button>` : ''}<button data-a="go" data-v="2">${t('review')}</button>${PM ? '' : `<button data-a="go" data-v="1">${t('more')}</button>`}</div></div>${pk}
   <p><button data-a="reset">${t('reset')}</button></p>`;
 }
 function pkgFile(pid){
@@ -462,15 +465,23 @@ $.addEventListener('click', e => {
   else if (a === 'me') D.me = +v;
   else if (a === 'paste') return setParsed(parseAny(D.paste || ''));
   else if (a === 'saveP') {
-    const pid = 'P' + (Math.max(0, ...S.partners.map(p => +p.pid.slice(1))) + 1), ms = draftMsgs(), c = countDir(ms);
+    const pid = 'P' + (Math.max(0, ...S.partners.map(p => +p.pid.slice(1))) + 1), ms = draftMsgs(), c = countDir(ms), inv = { true: new Set(), false: new Set() };
+    for (const m of ms.slice(-POOL)) for (const e of findEmojis(m.text)) inv[!!m.me].add(emoKey(e));
     CH[pid] = ms;
-    S.partners.push({ pid, role: D.role, closeness: D.close, age: D.age, gender: D.gender, known: D.known, freq: D.freq, source: D.src, n_messages: ms.length, n_emoji_sent: c.s, n_emoji_received: c.r, words: D.words.split('\n').map(s => s.trim()).filter(Boolean) });
+    S.partners.push({ pid, role: D.role, closeness: D.close, age: D.age, gender: D.gender, known: D.known, freq: D.freq, source: D.src, n_messages: ms.length, n_emoji_sent: c.s, n_emoji_received: c.r, emoji_sent: [...inv.true], emoji_received: [...inv.false], words: D.words.split('\n').map(s => s.trim()).filter(Boolean) });
     D = null;
   }
-  else if (a === 'delP') { S.partners = S.partners.filter(p => p.pid !== v); delete CH[v]; }
+  else if (a === 'delP') { if (hasItems(v) && !confirm(t('delQ'))) return; S.partners = S.partners.filter(p => p.pid !== v); delete CH[v]; S.items = S.items.filter(i => i.pid !== v); S.reserve = S.reserve.filter(i => i.pid !== v); S.idx = 0; }
   else if (a === 'start') {
-    const r = buildTasks(CH, { words: Object.fromEntries(S.partners.map(p => [p.pid, p.words])), lang: S.lang });
-    S.items = r.items; S.reserve = r.reserve; S.idx = 0; S.step = S.items.length ? 2 : 1;
+    const pend = pending();
+    if (pend.length) {
+      const r = buildTasks(Object.fromEntries(pend.map(p => [p.pid, CH[p.pid]])), { words: Object.fromEntries(pend.map(p => [p.pid, p.words])), lang: S.lang,
+        prior: S.partners.filter(p => !pend.includes(p)).map(p => ({ pid: p.pid, sent: p.emoji_sent, received: p.emoji_received })) });
+      for (const p of pend) if (!r.items.some(i => i.pid === p.pid)) p.empty = true;
+      if (r.items.length) S.idx = S.items.length;
+      S.items.push(...r.items); S.reserve.push(...r.reserve);
+    } else S.idx = Math.max(0, S.items.findIndex(x => !complete(x)));
+    S.step = S.items.length ? 2 : 1;
   }
   else if (a === 'v') it.l.v = +v;
   else if (a === 'tg') it.l.tg = v;
