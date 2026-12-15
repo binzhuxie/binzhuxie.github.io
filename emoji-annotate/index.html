@@ -56,7 +56,7 @@ function findEmojis(s){
   const out = [];
   for (const m of String(s).matchAll(EMO_RE)) {
     const e = m[0];
-    if (e[0] === '[') { if (!wxInfo(e) && (PLACEHOLDER.has(e.slice(1, -1).toLowerCase()) || !/^\[[一-龥A-Za-z!]{1,8}\]$/.test(e))) continue; }
+    if (e[0] === '[') { if (!wxInfo(e) && (PLACEHOLDER.has(e.slice(1, -1).toLowerCase()) || !/^\[[一-龥A-Za-z!]{1,14}\]$/.test(e))) continue; }
     else if ('©®™'.includes(emoKey(e))) continue;
     out.push(e);
   }
@@ -191,7 +191,7 @@ async function bufToText(buf){
 function escRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function mask(text, words, lang){
   const L = lang === 'en' ? { u: '[link]', e: '[email]', n: '[number]', w: '[hidden]' } : { u: '[链接]', e: '[邮箱]', n: '[号码]', w: '[隐去]' };
-  let s = String(text).replace(/https?:\/\/\S+|www\.\S+/gi, L.u).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, L.e).replace(/(?<!\d)\+?\d[\d\s-]{6,}\d(?!\d)/g, L.n);
+  let s = String(text).replace(/https?:\/\/\S+|www\.\S+/gi, L.u).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, L.e).replace(/(?<![\d-])(?:\+?\d{9,}|\+?\d{2,4}(?:[ -]\d{3,4}){2,3})(?!\d)/g, L.n);
   for (const w of (words || []).filter(w => w && w.length >= 2).sort((a, b) => b.length - a.length)) s = s.replace(new RegExp(/^[\x20-\x7e]+$/.test(w) ? '\\b' + escRe(w) + '\\b' : escRe(w), 'gi'), L.w);
   return s;
 }
@@ -228,7 +228,7 @@ function buildTasks(chats, opt){
     const chosen = [], per = new Map(), want = o.perDir + o.reserve;
     for (const cap of [3, 5, 1e9]) for (const c of cs) {
       if (chosen.length >= want) break;
-      if (chosen.includes(c) || (per.get(c.key) || 0) >= cap || chosen.some(x => Math.abs(x.idx - c.idx) < 3)) continue;
+      if (chosen.includes(c) || (per.get(c.key) || 0) >= cap) continue;
       chosen.push(c); per.set(c.key, (per.get(c.key) || 0) + 1);
     }
     items.push(...chosen.slice(0, o.perDir).sort((a, b) => a.idx - b.idx).map(mk));
@@ -347,7 +347,7 @@ const hasItems = pid => S.items.some(i => i.pid === pid);
 const pending = () => S.partners.filter(p => CH[p.pid] && !hasItems(p.pid) && !p.empty);
 function vPartners(){
   const missing = S.partners.filter(p => !CH[p.pid] && !hasItems(p.pid) && !p.empty), pend = pending();
-  const st = p => { const its = S.items.filter(i => i.pid === p.pid); return its.length ? its.filter(complete).length + ' / ' + its.length : p.empty ? t('noEmo') : CH[p.pid] ? p.n_messages + ' ' + t('msgs') + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : '—'; };
+  const st = p => { const its = S.items.filter(i => i.pid === p.pid); return its.length ? its.filter(complete).length + ' / ' + its.length + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : p.empty ? t('noEmo') : CH[p.pid] ? p.n_messages + ' ' + t('msgs') + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : '—'; };
   let h = `<p class="mut">${t('pHint')}</p>`;
   if (S.partners.length) h += `<div class="card"><table>${S.partners.map(p => `<tr><td>${esc(lab('role', p.role))}</td><td class="mut">${st(p)}</td><td style="text-align:right"><button data-a="delP" data-v="${p.pid}">${t('del')}</button></td></tr>`).join('')}</table></div>`;
   if (missing.length) h += `<p class="warn">${t('lost')} ${missing.map(p => esc(lab('role', p.role))).join('、')}</p>`;
