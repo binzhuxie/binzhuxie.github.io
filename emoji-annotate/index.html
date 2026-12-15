@@ -52,15 +52,20 @@ const WX_BY = {}; for (const w of WX) { WX_BY[w[0].toLowerCase()] = w; WX_BY[w[1
 function wxInfo(tok){ if (!tok || tok[0] !== '[') return undefined; const n = tok.slice(1, -1).trim().toLowerCase(); return WX_BY[n] || WX_BY[n.replace(/[^a-z0-9]/g, '')]; }
 const PLACEHOLDER = new Set(['图片','语音','视频','文件','链接','动画表情','表情','位置','名片','红包','转账','聊天记录','小程序','音乐','通话','语音通话','视频通话','引用','系统消息','撤回','拍一拍','号码','名字','隐去','邮箱','photo','image','video','sticker','file','link','voice','audio','location','redacted','name','number','email','hidden','gif']);
 function emoKey(e){ const w = wxInfo(e); return w ? '[' + w[0] + ']' : e.replace(/[️\u{1F3FB}-\u{1F3FF}]/gu, ''); }
-function findEmojis(s){
-  const out = [];
-  for (const m of String(s).matchAll(EMO_RE)) {
-    const e = m[0];
-    if (e[0] === '[') { if (!wxInfo(e) && (PLACEHOLDER.has(e.slice(1, -1).toLowerCase()) || !/^\[[一-龥A-Za-z!]{1,14}\]$/.test(e))) continue; }
-    else if ('©®™'.includes(emoKey(e))) continue;
-    out.push(e);
+function isEmo(e){
+  if (e[0] === '[') return !!wxInfo(e) || (!PLACEHOLDER.has(e.slice(1, -1).toLowerCase()) && /^\[[一-龥A-Za-z!]{1,14}\]$/.test(e));
+  return !'©®™'.includes(emoKey(e));
+}
+function findEmojis(s){ return [...String(s).matchAll(EMO_RE)].map(m => m[0]).filter(isEmo); }
+/* emoji that sit next to each other (only spaces between) are one unit, e.g. "[愉快][握手]" or "😂😂😂" */
+function emojiRuns(s){
+  s = String(s); const runs = []; let cur = null;
+  for (const m of s.matchAll(EMO_RE)) {
+    const e = m[0]; if (!isEmo(e)) continue;
+    if (cur && /^\s*$/.test(s.slice(cur.end, m.index))) { cur.end = m.index + e.length; cur.toks.push(e); }
+    else { cur = { start: m.index, end: m.index + e.length, toks: [e] }; runs.push(cur); }
   }
-  return out;
+  return runs.map(r => ({ raw: s.slice(r.start, r.end), toks: [...new Set(r.toks)], keys: [...new Set(r.toks.map(emoKey))] }));
 }
 function cleanTxt(t){ return String(t).replace(/\r/g, '').replace(/[‎‏‪-‮﻿]/g, '').replace(/[  ]/g, ' '); }
 const MEDIA_RE = /^(<[^>]*(omitted|省略|已忽略)[^>]*>|.{0,20}\b(omitted)$|<(msg|\?xml)[\s\S]*|null|This message was deleted\.?|You deleted this message\.?|此消息已删除。?)$/i;
@@ -203,26 +208,25 @@ function buildTasks(chats, opt){
     const pool = all.slice(-POOL);
     pool.forEach((m, idx) => {
       if (idx < 1 || m.text.length > MAX_LEN) return;
-      const raw = findEmojis(m.text); if (!raw.length) return;
-      const dir = m.me ? 'sent' : 'received', seen = new Map();
-      for (const r of raw) { const k = emoKey(r); if (!seen.has(k)) seen.set(k, r); }
-      for (const k of seen.keys()) { if (!cover[dir].has(k)) cover[dir].set(k, new Set()); cover[dir].get(k).add(pid); }
-      cands.push({ pid, dir, idx, pool, emos: [...seen.entries()] });
+      const dir = m.me ? 'sent' : 'received';
+      emojiRuns(m.text).forEach((run, j) => {
+        for (const k of run.keys) { if (!cover[dir].has(k)) cover[dir].set(k, new Set()); cover[dir].get(k).add(pid); }
+        cands.push({ pid, dir, idx, j, pool, run });
+      });
     });
   }
   for (const pr of (o.prior || [])) for (const dir of ['sent', 'received']) for (const k of (pr[dir] || [])) { if (!cover[dir].has(k)) cover[dir].set(k, new Set()); cover[dir].get(k).add(pr.pid); }
   const items = [], reserve = [];
   const mk = c => {
     const w = o.words[c.pid] || [], mm = m => ({ s: m.me ? 'me' : 'other', text: mask(m.text, w, o.lang), t: m.t });
-    return { id: c.pid + '-' + c.dir[0] + c.idx, pid: c.pid, dir: c.dir, emoji: c.key, raw: c.raw, n_partners_with_emoji: c.cov,
+    return { id: c.pid + '-' + c.dir[0] + c.idx + (c.j ? String.fromCharCode(97 + c.j) : ''), pid: c.pid, dir: c.dir, emoji: c.key, raw: c.raw, toks: c.run.toks, emoji_list: c.run.keys, n_partners_with_emoji: c.cov,
       text: mask(c.pool[c.idx].text, w, o.lang), t: c.pool[c.idx].t,
       before: c.pool.slice(Math.max(0, c.idx - CTX_BEFORE), c.idx).map(mm), after: c.pool.slice(c.idx + 1, c.idx + 1 + CTX_AFTER).map(mm), l: {} };
   };
   for (const pid of Object.keys(chats)) for (const dir of ['sent', 'received']) {
     const cs = cands.filter(c => c.pid === pid && c.dir === dir);
     for (const c of cs) {
-      let b = null; for (const [k, r] of c.emos) { const cov = cover[dir].get(k).size + o.rng() * 0.01; if (!b || cov > b.cov) b = { k, r, cov }; }
-      c.key = b.k; c.raw = b.r; c.cov = Math.floor(b.cov); c.score = c.cov + 0.3 * c.idx / c.pool.length + 0.5 * o.rng();
+      c.key = c.run.keys.join(''); c.raw = c.run.raw; c.cov = Math.max(...c.run.keys.map(k => cover[dir].get(k).size)); c.score = c.cov + 0.3 * c.idx / c.pool.length + 0.5 * o.rng();
     }
     cs.sort((a, b) => b.score - a.score);
     const chosen = [], per = new Map(), want = o.perDir + o.reserve;
@@ -236,12 +240,12 @@ function buildTasks(chats, opt){
   }
   return { items, reserve };
 }
-if (typeof module !== 'undefined') module.exports = { wxInfo, findEmojis, emoKey, parseText, parseCSV, rowsToMsgs, parseAny, mask, buildTasks, unzipText, bufToText };
+if (typeof module !== 'undefined') module.exports = { wxInfo, emojiRuns, findEmojis, emoKey, parseText, parseCSV, rowsToMsgs, parseAny, mask, buildTasks, unzipText, bufToText };
 </script>
 
 <script>
 /* ---------- UI ---------- */
-const PM = location.hash === '#partner', KEY = 'emoji_annot_v1' + (PM ? '_partner' : ''), VERSION = '0.3', SCHEME = 'target-then-valence';
+const PM = location.hash === '#partner', KEY = 'emoji_annot_v1' + (PM ? '_partner' : ''), VERSION = '0.4', SCHEME = 'target-then-valence';
 window.addEventListener('hashchange', () => location.reload());
 const O = {
   age: [['18-25','18–25','18–25'],['26-35','26–35','26–35'],['36-50','36–50','36–50'],['50+','50 以上','over 50']],
@@ -401,7 +405,7 @@ function vAnn(){
   <div class="row"><span class="mut grow">${t('count', { a: done, n: S.items.length })} · #${S.idx + 1}</span>${PM ? '' : `<button class="lang" data-a="go" data-v="1">${t('plist')}</button>`}</div>
   <p><span class="chip">${PM ? t('invited') : esc(lab('role', pr.role))}</span><span class="chip">${t(it.dir)}</span></p>
   <div class="chat">${it.before.map((m, i) => bub(m, i, 'b')).join('')}
-    <div class="b tg ${sent ? 'me' : 'ot'}">${rich(it.text, it.raw)}</div>
+    <div class="b tg ${sent ? 'me' : 'ot'}">${rich(it.text, it.toks || it.raw)}</div>
     ${it.after.length ? `<div class="sep">${t('after')}</div>` + it.after.map((m, i) => bub(m, i, 'a')).join('') : ''}</div>
   <p class="mut">${t('tapHide')}</p>
   <div class="card"><div class="big">${rich(it.raw)}</div><p><b>${t(sent ? 'qS' : 'qR', { e: rich(it.raw) })}</b></p>
@@ -419,11 +423,13 @@ const VQ = {
   ends: { partner: [['很不友好（嫌弃、不满）', 'very unfriendly (dislike, annoyed)'], ['很友好（亲近、喜欢）', 'very friendly (warm, fond)']], self: [['很负面（尴尬、懊恼、难过）', 'very negative (embarrassed, upset)'], ['很正面（得意、开心）', 'very positive (proud, happy)']],
     topic: [['很负面（反感、担心）', 'very negative (dislike, worry)'], ['很正面（喜欢、期待）', 'very positive (like, look forward)']], none: [['更冷、更硬', 'colder, harsher'], ['更暖、更轻松', 'warmer, lighter']] },
 };
-function rich(text, raw){
+function rich(text, toks){
+  toks = toks ? [].concat(toks) : []; const uni = toks.filter(x => x[0] !== '[');
   return String(text).split(/(\[[^\[\]\n]{1,14}\])/).map(p => {
-    const w = wxInfo(p);
-    if (w) { const h = `<span class="wx" title="${esc(p)}"><img src="wx/${w[1].toLowerCase().replace(/[^a-z0-9]/g, '')}.png" alt="${esc(p)}" data-f="${w[2]}" onerror="this.replaceWith(document.createTextNode(this.dataset.f))"><small>${esc(w[li()])}</small></span>`; return p === raw ? '<mark>' + h + '</mark>' : h; }
-    return raw && raw[0] !== '[' ? hl(p, raw) : esc(p);
+    const w = wxInfo(p), on = toks.includes(p);
+    if (w) { const h = `<span class="wx" title="${esc(p)}"><img src="wx/${w[1].toLowerCase().replace(/[^a-z0-9]/g, '')}.png" alt="${esc(p)}" data-f="${w[2]}" onerror="this.replaceWith(document.createTextNode(this.dataset.f))"><small>${esc(w[li()])}</small></span>`; return on ? '<mark>' + h + '</mark>' : h; }
+    if (on) return '<mark>' + esc(p) + '</mark>';
+    let e = esc(p); for (const u of uni) e = e.split(esc(u)).join('<mark>' + esc(u) + '</mark>'); return e;
   }).join('');
 }
 const complete = it => it.skip || (it.l.v != null && it.l.tg && it.l.conf && (it.l.para || '').trim());
@@ -436,7 +442,7 @@ function vDone(){
 }
 function pkgFile(pid){
   const fl = m => ({ s: m.s === 'me' ? 'other' : 'me', text: m.x ? '[REDACTED]' : m.text, t: m.t }), code = S.p.code.trim();
-  const items = S.items.filter(it => it.pid === pid && !it.skip).map(it => ({ id: it.id, pid, dir: it.dir === 'sent' ? 'received' : 'sent', emoji: it.emoji, raw: it.raw, text: it.text, t: it.t, before: it.before.map(fl), after: it.after.map(fl) }));
+  const items = S.items.filter(it => it.pid === pid && !it.skip).map(it => ({ id: it.id, pid, dir: it.dir === 'sent' ? 'received' : 'sent', emoji: it.emoji, raw: it.raw, toks: it.toks, emoji_list: it.emoji_list, text: it.text, t: it.t, before: it.before.map(fl), after: it.after.map(fl) }));
   return new File([JSON.stringify({ kind: 'partner_package', tool_version: VERSION, participant_code: code, pid, items })], 'for_partner_' + (code.replace(/\W+/g, '_') || 'x') + '_' + pid + '.json', { type: 'application/json' });
 }
 function dlFile(f){ const u = URL.createObjectURL(f), l = document.createElement('a'); l.href = u; l.download = f.name; document.body.appendChild(l); l.click(); l.remove(); }
@@ -448,7 +454,7 @@ function exportObj(){
   const red = m => ({ s: m.s, text: m.x ? '[REDACTED]' : m.text, t: m.t });
   return { tool_version: VERSION, scheme: SCHEME, exported_at: new Date().toISOString(), lang: S.lang, participant: S.p,
     partners: S.partners.map(({ words, ...p }) => p),
-    items: S.items.map(it => ({ id: it.id, partner: it.pid, direction: it.dir, emoji: it.emoji, emoji_raw: it.raw, n_partners_with_emoji: it.n_partners_with_emoji,
+    items: S.items.map(it => ({ id: it.id, partner: it.pid, direction: it.dir, emoji: it.emoji, emoji_raw: it.raw, emoji_list: it.emoji_list || [it.emoji], n_partners_with_emoji: it.n_partners_with_emoji,
       text: it.text, t: it.t, before: it.before.map(red), after: it.after.map(red), skipped: !!it.skip,
       labels: it.skip ? null : { valence: it.l.v, target: it.l.tg, paraphrase: it.l.para.trim(), confidence: it.l.conf } })) };
 }
