@@ -366,7 +366,7 @@ function vDraft(){
     <label>${t('known')}</label>${sel('D.known', 'known', D.known)}
     <label>${t('freq')}</label>${sel('D.freq', 'freq', D.freq)}
     <h2>${t('load')}</h2><label>${t('file')}</label><input type="file" id="f" accept=".txt,.zip,.json,.jsonl,.csv,text/plain,application/zip,application/json,text/csv">
-    <label>${t('paste')}</label><textarea data-b="D.paste">${esc(D.paste || '')}</textarea><p><button data-a="paste">${t('parse')}</button></p>`;
+    <label>${t('paste')}</label><textarea data-b="D.paste">${esc(D.paste || '')}</textarea><p class="mut" id="clip" style="word-break:break-all">${esc(D.clip || '')}</p><p><button data-a="paste">${t('parse')}</button></p>`;
   if (D.err) h += `<p class="warn">${t('failed')}</p>`;
   if (D.msgs) {
     const e = D.msgs.filter(m => findEmojis(m.text).length).length;
@@ -462,6 +462,12 @@ $.addEventListener('input', e => {
   o[path[0]] = val; persist();
   if (e.target.tagName !== 'TEXTAREA' && e.target.type !== 'text') render();
   else if (S.step === 0) { const btn = $.querySelector('[data-a=go]'); btn.disabled = !(S.consent && S.p.code.trim() && S.p.age && S.p.gender && S.p.job); }
+});
+$.addEventListener('paste', e => {
+  if (!D || e.target.dataset.b !== 'D.paste' || !e.clipboardData) return;
+  const cd = e.clipboardData, html = cd.getData('text/html') || '', imgs = html.match(/<img[^>]*>/gi) || [];
+  D.clip = 'clipboard: ' + [...cd.types].join(', ') + ' | files: ' + cd.files.length + ' | html: ' + html.length + ' chars, ' + imgs.length + ' img' + (imgs.length ? ' | first img: ' + imgs[0].slice(0, 240) : '');
+  const el = document.getElementById('clip'); if (el) el.textContent = D.clip;
 });
 $.addEventListener('change', async e => {
   if (e.target.id === 'pf' && e.target.files[0]) {
