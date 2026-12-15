@@ -29,6 +29,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .b.me{background:var(--me);margin-left:auto}.b.ot{background:var(--ot)}
 .b.x{opacity:.5;font-style:italic}.b.tg{outline:2px solid var(--acc);cursor:default}
 .b mark{background:var(--hl);color:inherit;border-radius:4px;padding:0 2px}
+.wx img{width:1.5em;height:1.5em;vertical-align:-0.35em}.big .wx img{width:56px;height:56px}
+.wx small{font-size:11px;color:var(--mut);margin-left:1px}.big .wx small{font-size:15px}
 .sep{text-align:center;font-size:12px;color:var(--mut);margin:8px 0}
 .big{font-size:40px;line-height:1.2}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
@@ -43,14 +45,18 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;p
 <script id="core">
 /* ---------- core: parsing, emoji detection, masking, sampling (no DOM) ---------- */
 const CTX_BEFORE = 30, CTX_AFTER = 3, POOL = 3000, PER_DIR = 10, RESERVE = 8, MAX_LEN = 300;
-const EMO_RE = /(?:[\u{1F1E6}-\u{1F1FF}]{2})|(?:\p{Extended_Pictographic}(?:️|[\u{1F3FB}-\u{1F3FF}]|‍\p{Extended_Pictographic}️?)*)|\[[一-龥A-Za-z!]{1,8}\]/gu;
+const EMO_RE = /(?:[\u{1F1E6}-\u{1F1FF}]{2})|(?:\p{Extended_Pictographic}(?:️|[\u{1F3FB}-\u{1F3FF}]|‍\p{Extended_Pictographic}️?)*)|\[[^\[\]\n]{1,14}\]/gu;
+/* WeChat built-in emoticons: Chinese name, English name, closest Unicode emoji (display approximation only) */
+const WX = `微笑 Smile 🙂|撇嘴 Grimace 😕|色 Drool 😍|发呆 Scowl 😳|得意 CoolGuy 😎|流泪 Sob 😢|害羞 Shy ☺️|闭嘴 Silent 🤐|睡 Sleep 😴|大哭 Cry 😭|尴尬 Awkward 😅|发怒 Angry 😡|调皮 Tongue 😜|呲牙 Grin 😁|惊讶 Surprise 😲|难过 Frown 🙁|囧 Blush 😳|抓狂 Scream 😫|吐 Puke 🤮|偷笑 Chuckle 🤭|愉快 Joyful 😊|白眼 Slight 🙄|傲慢 Smug 😤|困 Drowsy 😪|惊恐 Panic 😱|憨笑 Laugh 😄|悠闲 Commando 😌|咒骂 Scold 🤬|疑问 Shocked ❓|嘘 Shhh 🤫|晕 Dizzy 😵|衰 Toasted 😩|骷髅 Skull 💀|敲打 Hammer 🔨|再见 Wave 👋|擦汗 Speechless 😓|抠鼻 NosePick 🤏|鼓掌 Clap 👏|坏笑 Trick 😈|右哼哼 BahR 😤|鄙视 Pooh-pooh 😒|委屈 Shrunken 🥺|快哭了 TearingUp 🥹|阴险 Sly 😏|亲亲 Kiss 😘|可怜 Whimper 🥺|笑脸 Happy 😄|生病 Sick 😷|脸红 Flushed 😊|破涕为笑 Lol 😂|恐惧 Terror 😨|失望 LetDown 😞|无语 Duh 😑|嘿哈 Hey 🤪|捂脸 Facepalm 🤦|奸笑 Smirk 😏|机智 Smart 🤓|皱眉 Concerned 😟|耶 Yeah ✌️|吃瓜 Onlooker 🍉|加油 GoForIt 💪|汗 Sweats 😓|天啊 OMG 😮|Emm Emm 😶|社会社会 Respect 🫡|旺柴 Doge 🐶|好的 NoProb 👌|打脸 MyBad 🤕|哇 Wow 🤩|翻白眼 Boring 🙄|666 Awesome 🤙|让我看看 LetMeSee 👀|叹气 Sigh 😮‍💨|苦涩 Hurt 😣|裂开 Broken 💔|嘴唇 Lips 👄|爱心 Heart ❤️|心碎 BrokenHeart 💔|拥抱 Hug 🤗|强 ThumbsUp 👍|弱 ThumbsDown 👎|握手 Shake 🤝|胜利 Peace ✌️|抱拳 Fight 🙏|勾引 Beckon 👉|拳头 Fist ✊|OK OK 👌|合十 Worship 🙏|啤酒 Beer 🍺|咖啡 Coffee ☕|蛋糕 Cake 🎂|玫瑰 Rose 🌹|凋谢 Wilt 🥀|菜刀 Cleaver 🔪|炸弹 Bomb 💣|便便 Poop 💩|月亮 Moon 🌙|太阳 Sun ☀️|庆祝 Party 🎉|礼物 Gift 🎁|發 Rich 🀄|福 Blessing 🧧|烟花 Fireworks 🎆|爆竹 Firecracker 🧨|猪头 Pig 🐷|跳跳 Waddle 🐧|发抖 Tremble 🥶|转圈 Twirl 💫`.split('|').map(x => x.split(' '));
+const WX_BY = {}; for (const w of WX) { WX_BY[w[0].toLowerCase()] = w; WX_BY[w[1].toLowerCase().replace(/[^a-z0-9]/g, '')] = w; }
+function wxInfo(tok){ if (!tok || tok[0] !== '[') return undefined; const n = tok.slice(1, -1).trim().toLowerCase(); return WX_BY[n] || WX_BY[n.replace(/[^a-z0-9]/g, '')]; }
 const PLACEHOLDER = new Set(['图片','语音','视频','文件','链接','动画表情','表情','位置','名片','红包','转账','聊天记录','小程序','音乐','通话','语音通话','视频通话','引用','系统消息','撤回','拍一拍','号码','名字','隐去','邮箱','photo','image','video','sticker','file','link','voice','audio','location','redacted','name','number','email','hidden','gif']);
-function emoKey(e){ return e.replace(/[️\u{1F3FB}-\u{1F3FF}]/gu, ''); }
+function emoKey(e){ const w = wxInfo(e); return w ? '[' + w[0] + ']' : e.replace(/[️\u{1F3FB}-\u{1F3FF}]/gu, ''); }
 function findEmojis(s){
   const out = [];
   for (const m of String(s).matchAll(EMO_RE)) {
     const e = m[0];
-    if (e[0] === '[') { if (PLACEHOLDER.has(e.slice(1, -1).toLowerCase())) continue; }
+    if (e[0] === '[') { if (!wxInfo(e) && (PLACEHOLDER.has(e.slice(1, -1).toLowerCase()) || !/^\[[一-龥A-Za-z!]{1,8}\]$/.test(e))) continue; }
     else if ('©®™'.includes(emoKey(e))) continue;
     out.push(e);
   }
@@ -230,12 +236,12 @@ function buildTasks(chats, opt){
   }
   return { items, reserve };
 }
-if (typeof module !== 'undefined') module.exports = { findEmojis, emoKey, parseText, parseCSV, rowsToMsgs, parseAny, mask, buildTasks, unzipText, bufToText };
+if (typeof module !== 'undefined') module.exports = { wxInfo, findEmojis, emoKey, parseText, parseCSV, rowsToMsgs, parseAny, mask, buildTasks, unzipText, bufToText };
 </script>
 
 <script>
 /* ---------- UI ---------- */
-const PM = location.hash === '#partner', KEY = 'emoji_annot_v1' + (PM ? '_partner' : ''), VERSION = '0.2';
+const PM = location.hash === '#partner', KEY = 'emoji_annot_v1' + (PM ? '_partner' : ''), VERSION = '0.3', SCHEME = 'target-then-valence';
 window.addEventListener('hashchange', () => location.reload());
 const O = {
   age: [['18-25','18–25','18–25'],['26-35','26–35','26–35'],['36-50','36–50','36–50'],['50+','50 以上','over 50']],
@@ -276,8 +282,8 @@ const T = {
   after: ['之后的消息（只帮你回忆）', 'Later messages (only to help you remember)'], hidden: ['（已隐去）', '(hidden)'],
   qS: ['在这条消息里，你用 {e} 想表达什么？', 'In this message, what did you mean by {e}?'],
   qR: ['在这条消息里，你觉得对方用 {e} 想表达什么？', 'In this message, what do you think they meant by {e}?'],
-  q1: ['1. 褒贬', '1. Positive or negative'], neg: ['很贬 / 很负面', 'very negative'], pos: ['很褒 / 很正面', 'very positive'],
-  q2: ['2. 这个态度主要是冲着谁或什么', '2. Who or what is this attitude mainly about'],
+  q1: ['1. 这个 emoji 主要是冲着谁或什么', '1. Who or what is this emoji mainly about'], pickFirst: ['先选上一题', 'answer the question above first'],
+  // (valence question texts are in VQ below)
   q3S: ['3. 把这个 emoji 换成一句话，你想说的是', '3. Replace the emoji with one sentence: what you were saying'],
   q3R: ['3. 把这个 emoji 换成一句话，你觉得对方想说的是', '3. Replace the emoji with one sentence: what you think they were saying'],
   q4: ['4. 你对这个判断有多大把握', '4. How sure are you'], unsure: ['没把握', 'not sure'], sure: ['非常确定', 'very sure'],
@@ -390,21 +396,35 @@ function hl(text, raw){ const e = esc(text); return raw ? e.split(esc(raw)).join
 function vAnn(){
   const it = S.items[S.idx], pr = S.partners.find(p => p.pid === it.pid), l = it.l, sent = it.dir === 'sent';
   const done = S.items.filter(complete).length;
-  const bub = (m, i, k) => `<div class="b ${m.s === 'me' ? 'me' : 'ot'}${m.x ? ' x' : ''}" data-a="redact" data-v="${k}${i}">${m.x ? t('hidden') : esc(m.text)}</div>`;
+  const bub = (m, i, k) => `<div class="b ${m.s === 'me' ? 'me' : 'ot'}${m.x ? ' x' : ''}" data-a="redact" data-v="${k}${i}">${m.x ? t('hidden') : rich(m.text)}</div>`;
   return `<div class="bar"><i style="width:${100 * done / S.items.length}%"></i></div>
   <div class="row"><span class="mut grow">${t('count', { a: done, n: S.items.length })} · #${S.idx + 1}</span>${PM ? '' : `<button class="lang" data-a="go" data-v="1">${t('plist')}</button>`}</div>
   <p><span class="chip">${PM ? t('invited') : esc(lab('role', pr.role))}</span><span class="chip">${t(it.dir)}</span></p>
   <div class="chat">${it.before.map((m, i) => bub(m, i, 'b')).join('')}
-    <div class="b tg ${sent ? 'me' : 'ot'}">${hl(it.text, it.raw)}</div>
+    <div class="b tg ${sent ? 'me' : 'ot'}">${rich(it.text, it.raw)}</div>
     ${it.after.length ? `<div class="sep">${t('after')}</div>` + it.after.map((m, i) => bub(m, i, 'a')).join('') : ''}</div>
   <p class="mut">${t('tapHide')}</p>
-  <div class="card"><div class="big">${esc(it.raw)}</div><p><b>${t(sent ? 'qS' : 'qR', { e: esc(it.raw) })}</b></p>
-    <label>${t('q1')}</label>${opts('v', [-3, -2, -1, 0, 1, 2, 3], l.v, ['−3', '−2', '−1', '0', '+1', '+2', '+3'])}<div class="ends"><span>${t('neg')}</span><span>${t('pos')}</span></div>
-    <label>${t('q2')}</label><div class="opts" style="flex-direction:column">${O[sent ? 'target' : 'targetR'].map(o => `<button data-a="tg" data-v="${o[0]}" class="${l.tg === o[0] ? 'on' : ''}">${esc(o[1 + li()])}</button>`).join('')}</div>
+  <div class="card"><div class="big">${rich(it.raw)}</div><p><b>${t(sent ? 'qS' : 'qR', { e: rich(it.raw) })}</b></p>
+    <label>${t('q1')}</label><div class="opts" style="flex-direction:column">${O[sent ? 'target' : 'targetR'].map(o => `<button data-a="tg" data-v="${o[0]}" class="${l.tg === o[0] ? 'on' : ''}">${esc(o[1 + li()])}</button>`).join('')}</div>
+    ${l.tg ? `<label>${VQ[it.dir][l.tg][li()]}</label>${opts('v', [-3, -2, -1, 0, 1, 2, 3], l.v, ['−3', '−2', '−1', '0', '+1', '+2', '+3'])}<div class="ends"><span>${VQ.ends[l.tg][0][li()]}</span><span>${VQ.ends[l.tg][1][li()]}</span></div>`
+      : `<label>2. <span class="mut">（${t('pickFirst')}）</span></label>`}
     <label>${t(sent ? 'q3S' : 'q3R')}</label><textarea data-b="L.para">${esc(l.para || '')}</textarea>
     <label>${t('q4')}</label>${opts('conf', [1, 2, 3, 4, 5], l.conf)}<div class="ends"><span>${t('unsure')}</span><span>${t('sure')}</span></div></div>
   <p><button data-a="swap">${t(PM ? 'skip' : 'swap')}</button></p>
   <div class="row"><button data-a="prev"${S.idx ? '' : ' disabled'}>${t('prev')}</button><span class="grow"></span><button class="pri" data-a="nextI">${t('nextI')}</button></div>`;
+}
+const VQ = {
+  sent: { partner: ['2. 你对对方的态度', '2. Your attitude toward the other person'], self: ['2. 你对自己的感受', '2. How you felt about yourself'], topic: ['2. 你对这件事的感受', '2. How you felt about this matter'], none: ['2. 你给这句话加的语气', '2. The tone you added to this message'] },
+  received: { partner: ['2. 对方对你的态度', '2. Their attitude toward you'], self: ['2. 对方对自己的感受', '2. How they felt about themselves'], topic: ['2. 对方对这件事的感受', '2. How they felt about this matter'], none: ['2. 对方给这句话加的语气', '2. The tone they added to this message'] },
+  ends: { partner: [['很不友好（嫌弃、不满）', 'very unfriendly (dislike, annoyed)'], ['很友好（亲近、喜欢）', 'very friendly (warm, fond)']], self: [['很负面（尴尬、懊恼、难过）', 'very negative (embarrassed, upset)'], ['很正面（得意、开心）', 'very positive (proud, happy)']],
+    topic: [['很负面（反感、担心）', 'very negative (dislike, worry)'], ['很正面（喜欢、期待）', 'very positive (like, look forward)']], none: [['更冷、更硬', 'colder, harsher'], ['更暖、更轻松', 'warmer, lighter']] },
+};
+function rich(text, raw){
+  return String(text).split(/(\[[^\[\]\n]{1,14}\])/).map(p => {
+    const w = wxInfo(p);
+    if (w) { const h = `<span class="wx" title="${esc(p)}"><img src="wx/${w[1].toLowerCase().replace(/[^a-z0-9]/g, '')}.png" alt="${esc(p)}" data-f="${w[2]}" onerror="this.replaceWith(document.createTextNode(this.dataset.f))"><small>${esc(w[li()])}</small></span>`; return p === raw ? '<mark>' + h + '</mark>' : h; }
+    return raw && raw[0] !== '[' ? hl(p, raw) : esc(p);
+  }).join('');
 }
 const complete = it => it.skip || (it.l.v != null && it.l.tg && it.l.conf && (it.l.para || '').trim());
 function vDone(){
@@ -422,11 +442,11 @@ function pkgFile(pid){
 function dlFile(f){ const u = URL.createObjectURL(f), l = document.createElement('a'); l.href = u; l.download = f.name; document.body.appendChild(l); l.click(); l.remove(); }
 function exportObj(){
   if (PM) { const hid = a => a.map((m, i) => m.x ? i : -1).filter(i => i >= 0);
-    return { kind: 'partner_labels', tool_version: VERSION, exported_at: new Date().toISOString(), lang: S.lang, participant_code: S.pkg.code, partner: S.pkg.pid, closeness_by_partner: S.pclose,
+    return { kind: 'partner_labels', tool_version: VERSION, scheme: SCHEME, exported_at: new Date().toISOString(), lang: S.lang, participant_code: S.pkg.code, partner: S.pkg.pid, closeness_by_partner: S.pclose,
       items: S.items.map(it => ({ id: it.id, direction: it.dir, emoji: it.emoji, skipped: !!it.skip, hidden_before: hid(it.before), hidden_after: hid(it.after),
         labels: it.skip ? null : { valence: it.l.v, target: it.l.tg, paraphrase: it.l.para.trim(), confidence: it.l.conf } })) }; }
   const red = m => ({ s: m.s, text: m.x ? '[REDACTED]' : m.text, t: m.t });
-  return { tool_version: VERSION, exported_at: new Date().toISOString(), lang: S.lang, participant: S.p,
+  return { tool_version: VERSION, scheme: SCHEME, exported_at: new Date().toISOString(), lang: S.lang, participant: S.p,
     partners: S.partners.map(({ words, ...p }) => p),
     items: S.items.map(it => ({ id: it.id, partner: it.pid, direction: it.dir, emoji: it.emoji, emoji_raw: it.raw, n_partners_with_emoji: it.n_partners_with_emoji,
       text: it.text, t: it.t, before: it.before.map(red), after: it.after.map(red), skipped: !!it.skip,
@@ -484,7 +504,7 @@ $.addEventListener('click', e => {
     S.step = S.items.length ? 2 : 1;
   }
   else if (a === 'v') it.l.v = +v;
-  else if (a === 'tg') it.l.tg = v;
+  else if (a === 'tg') { if (it.l.tg !== v) delete it.l.v; it.l.tg = v; }
   else if (a === 'conf') it.l.conf = +v;
   else if (a === 'redact') { const m = (v[0] === 'b' ? it.before : it.after)[+v.slice(1)]; m.x = !m.x; }
   else if (a === 'swap') {
