@@ -36,6 +36,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
 .top{display:flex;justify-content:space-between;align-items:center}
 .lang{font-size:13px;padding:4px 10px}
+.v3 button{font-size:14px;line-height:1.35;padding:10px 6px}.sm{font-size:14px;padding:7px 11px}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
 </style>
 </head>
@@ -245,7 +246,7 @@ if (typeof module !== 'undefined') module.exports = { wxInfo, emojiRuns, findEmo
 
 <script>
 /* ---------- UI ---------- */
-const PM = location.hash === '#partner', KEY = 'emoji_annot_v1' + (PM ? '_partner' : ''), VERSION = '0.5', SCHEME = 'target-then-valence';
+const PM = location.hash === '#partner', KEY = 'emoji_annot_v2' + (PM ? '_partner' : ''), VERSION = '1.0', SCHEME = 'target-then-valence3', POLICY = '2026-12-21';
 window.addEventListener('hashchange', () => location.reload());
 const O = {
   age: [['18-25','18–25','18–25'],['26-35','26–35','26–35'],['36-50','36–50','36–50'],['50+','50 以上','over 50']],
@@ -262,12 +263,15 @@ const T = {
   title: ['Emoji 标注', 'Emoji annotation'],
   intro: ['这个工具请你对自己聊天记录里的一些 emoji 做标注：你发出去的，标你当时想表达什么；你收到的，标你觉得对方想表达什么。', 'This tool asks you to label some emoji in your own chats: for ones you sent, what you meant; for ones you received, what you think the other person meant.'],
   local: ['聊天记录只在这台设备的浏览器里处理，不会上传。最后你会得到一个文件，里面只有被选中的消息和前后的少量上下文，由你自己决定是否提交。', 'Your chats are processed only in this browser and are never uploaded. At the end you get one file containing only the selected messages and a little surrounding context; you decide whether to submit it.'],
-  consent: ['我了解以上说明，并确认可以提供这些聊天内容用于研究。', 'I understand the above and confirm that I may provide this chat content for research.'],
+  consent: ['继续参与即表示你已阅读并同意 <a href="privacy.html">《隐私保护政策》</a>。', 'By continuing you confirm that you have read and accept the <a href="privacy.html">Privacy Policy</a>.'],
   about: ['关于你', 'About you'], code: ['参与者编号（研究人员给你的）', 'Participant code (given by the researchers)'],
   age: ['年龄段', 'Age group'], gender: ['性别', 'Gender'], job: ['身份', 'Occupation'],
   next: ['下一步', 'Next'], back: ['上一步', 'Back'], pick: ['请选择', 'Select'],
-  partners: ['聊天对象', 'Chat partners'], pHint: ['每个对象导入一段一对一的聊天记录。可以先加一个对象、标完，之后再回来加下一个；进度保存在这台设备的浏览器里，全部标完后一起下载。', 'Load one one-to-one chat per partner. You can add one partner, finish labelling, and come back later to add the next; progress is kept in this browser, and everything is downloaded together at the end.'],
-  addP: ['添加一个对象', 'Add a partner'], role: ['对方是你的', 'This person is your'], close: ['你们有多亲近（1 很疏远，7 非常亲近）', 'How close are you (1 distant, 7 very close)'],
+  partners: ['聊天对象', 'Chat partners'], pHint: ['每个对象导入一段一对一的聊天记录。每个对象单独标注，可以随时回来继续或再加新的对象；进度保存在这台设备的浏览器里。标完的对象可以单独导出，也可以最后一起导出。', 'Load one one-to-one chat per partner. Each partner is labelled separately; you can come back any time to continue or add another. Progress is kept in this browser. A finished partner can be exported on its own, or all together at the end.'],
+  lbl0: ['开始标注', 'Start labelling'], lbl1: ['继续标注', 'Continue'], lbl2: ['查看 / 修改', 'Review / edit'], exp1: ['导出这个对象', 'Export this partner'], expAll: ['导出全部记录', 'Export all'], pkg1: ['生成给对方的文件', 'File for this partner'],
+  expHint: ['标完的对象才能导出。"导出全部记录"会把所有已标完的对象放进一个文件。', 'Only finished partners can be exported. "Export all" puts every finished partner into one file.'],
+  alias: ['对象代号（可选，只为方便你自己区分，不要填真名）', 'Partner label (optional, only to help you tell them apart; do not use a real name)'],
+  addP: ['添加一个对象', 'Add a partner'], role: ['对方是你的', 'This person is your'], close: ['你们有多亲近（1 很疏远，6 非常亲近）', 'How close are you (1 distant, 6 very close)'],
   pAge: ['对方年龄段', "Their age group"], pGender: ['对方性别', 'Their gender'], known: ['认识多久', 'Known for'], freq: ['聊天频率', 'Chat frequency'],
   load: ['导入聊天记录', 'Load the chat'], file: ['选择文件（WhatsApp 导出的 .txt/.zip，或微信导出的 .txt/.json/.csv）', 'Choose a file (WhatsApp .txt/.zip export, or WeChat .txt/.json/.csv export)'],
   paste: ['或者把聊天内容粘贴到这里', 'or paste the chat text here'], parse: ['解析粘贴的内容', 'Parse pasted text'],
@@ -292,20 +296,20 @@ const T = {
   q3R: ['3. 把这个 emoji 换成一句话，你觉得对方想说的是', '3. Replace the emoji with one sentence: what you think they were saying'],
   q4: ['4. 你对这个判断有多大把握', '4. How sure are you'], unsure: ['没把握', 'not sure'], sure: ['非常确定', 'very sure'],
   swap: ['换一条（不想提供或记不清）', 'Swap (do not want to share / cannot recall)'], noSwap: ['没有可换的了，这条将被跳过。', 'Nothing left to swap in; this one will be skipped.'],
-  prev: ['上一条', 'Previous'], nextI: ['保存，下一条', 'Save & next'], fill: ['请先完成 4 项。', 'Please complete all 4 items first.'],
+  prev: ['上一条', 'Previous'], nextI: ['保存，下一条', 'Save & next'], fill: ['请先完成这一条的所有题目。', 'Please answer every question for this item first.'],
   done: ['标注完成', 'All done'], doneHint: ['请下载结果文件，并按研究人员的要求提交。文件里没有双方的名字，但请你再检查一遍内容。', 'Download the result file and submit it as the researchers asked. It contains no names, but please check the content once more.'],
   dl: ['下载结果文件', 'Download result file'], share: ['用其他应用发送', 'Send with another app'], review: ['回去检查', 'Go back and review'],
   reset: ['清空并重新开始', 'Clear and start over'], resetQ: ['确定清空这台设备上的全部标注吗？', 'Clear all annotations on this device?'],
   count: ['已标 {a} / {n}', '{a} / {n} labelled'],
   iAmPartner: ['我是被邀请来标注的对方 →', 'I was invited to label as the other person →'], backMain: ['← 我是参与者本人', '← I am the main participant'],
   pIntro: ['你的聊天对象参加了一项关于 emoji 的研究，并选了你们聊天里的一些消息。请你也标一遍：你发的，标你当时想表达什么；对方发的，标你觉得对方想表达什么。你看不到对方的标注，对方也看不到你的。', 'Someone you chat with is taking part in a study on emoji and selected some messages from your chat. Please label them too: for ones you sent, what you meant; for ones they sent, what you think they meant. You cannot see their labels and they cannot see yours.'],
-  pConsent: ['我看过这些消息后，同意把它们和我的标注用于研究。不同意的消息我可以跳过或隐去。', 'After seeing these messages, I agree to their use, with my labels, for research. I can skip or hide any message I do not agree to.'],
+  pConsent: ['继续标注即表示你已阅读并同意 <a href="privacy.html">《隐私保护政策》</a>。你不同意提供的消息可以跳过或隐去。', 'By continuing you confirm that you have read and accept the <a href="privacy.html">Privacy Policy</a>. You can skip or hide any message you do not agree to share.'],
   pFile: ['选择对方发给你的文件', 'Choose the file they sent you'], pLoaded: ['已载入 {n} 条待标注的消息。', 'Loaded {n} messages to label.'],
   badPkg: ['这不是对方生成的文件，请检查。', 'This is not the file generated for you. Please check.'],
   invited: ['受邀标注', 'invited'], skip: ['跳过这条（不同意提供或记不清）', 'Skip (do not agree to share / cannot recall)'], begin: ['开始标注', 'Start'],
   pkgT: ['下一步：请每一位对方也标一遍（必做）', 'Next step: ask each partner to label too (required)'],
-  pkgHint: ['为某个对象生成一个文件，发给对方。对方打开本页面，点"我是被邀请来标注的对方"，选这个文件即可。文件里只有你们之间被选中的消息，不含你的标注。', 'Generate a file for one partner and send it to them. They open this page, tap "I was invited to label as the other person" and choose the file. It contains only the selected messages between you two, without your labels.'],
-  wxWarn: ['你正在微信里打开本页，微信内不能下载文件。还没开始的话，请点右上角「···」→「在浏览器打开」再填。已经填完的不用重填：点「复制结果」，再用浏览器打开本页，在首页底部粘贴即可生成文件。', 'You opened this page inside WeChat, which cannot download files. If you have not started, tap "···" at the top right → "Open in browser" first. If you have already finished, no need to redo it: tap "Copy result", open this page in a browser, and paste at the bottom of the first page to get the file.'],
+  pkgHint: ['每个对象标完后，请点"生成给对方的文件"并发给对方（必做）。对方打开本页面，点"我是被邀请来标注的对方"，选这个文件即可。文件里只有你们之间被选中的消息，不含你的标注。', 'Generate a file for one partner and send it to them. They open this page, tap "I was invited to label as the other person" and choose the file. It contains only the selected messages between you two, without your labels.'],
+  wxWarn: ['你正在微信里打开本页，微信内不能下载文件。还没开始的话，请点右上角「···」→「在浏览器打开」再填。已经填完的不用重填：在微信里点导出按钮会改为复制结果，复制后再用浏览器打开本页，在首页底部粘贴即可生成文件。', 'You opened this page inside WeChat, which cannot download files. If you have not started, tap "···" at the top right → "Open in browser" first. If you have already finished, no need to redo it: inside WeChat the export buttons copy the result instead; then open this page in a browser, and paste at the bottom of the first page to get the file.'],
   copy: ['复制结果', 'Copy result'], copied: ['已复制。请用浏览器（不是微信）打开本页，在首页底部粘贴，就能生成文件。', 'Copied. Open this page in a browser (not WeChat) and paste at the bottom of the first page to get the file.'],
   copyFail: ['没能自动复制。请长按下面的文字框，全选并复制。', 'Could not copy automatically. Long-press the box below, select all and copy.'],
   impT: ['在微信里填完但下载不了？把复制的内容粘贴到这里', 'Finished inside WeChat but could not download? Paste the copied text here'], impB: ['生成文件', 'Make the file'], impBad: ['粘贴的内容不完整或不对，请回到原来的页面重新复制。', 'The pasted text is incomplete or wrong. Go back to the original page and copy again.'],
@@ -332,9 +336,9 @@ function render(){
   persist();
 }
 function vIntro(){
-  const p = S.p, ok = S.consent && p.code.trim() && p.age && p.gender && p.job;
+  const p = S.p, ok = p.code.trim() && p.age && p.gender && p.job;
   return `<div class="card"><p>${t('intro')}</p><p>${t('local')}</p>
-    <p><label style="color:inherit;font-size:16px"><input type="checkbox" data-b="S.consent"${S.consent ? ' checked' : ''}> ${t('consent')}</label></p></div>
+    <p>${t('consent')}</p></div>
   <div class="card"><h2 style="margin-top:0">${t('about')}</h2>
     <label>${t('code')}</label><input type="text" data-b="S.p.code" value="${esc(p.code)}">
     <label>${t('age')}</label>${sel('S.p.age', 'age', p.age)}
@@ -343,32 +347,42 @@ function vIntro(){
   <div class="row"><a href="#partner">${t('iAmPartner')}</a><span class="grow"></span><button class="pri" data-a="go" data-v="1"${ok ? '' : ' disabled'}>${t('next')}</button></div>${impBox()}`;
 }
 function vIntroP(){
-  const ok = S.consent && S.pclose && S.items.length;
+  const ok = S.pclose && S.items.length;
   return `<div class="card"><p>${t('pIntro')}</p><p>${t('local')}</p>
     <label>${t('pFile')}</label><input type="file" id="pf" accept=".json,application/json">
     ${S.badPkg ? `<p class="warn">${t('badPkg')}</p>` : ''}${S.items.length ? `<p>${t('pLoaded', { n: S.items.length })}</p>` : ''}
-    <label>${t('close')}</label>${opts('pclose', [1, 2, 3, 4, 5, 6, 7], S.pclose)}
-    <p><label style="color:inherit;font-size:16px"><input type="checkbox" data-b="S.consent"${S.consent ? ' checked' : ''}> ${t('pConsent')}</label></p></div>
+    <label>${t('close')}</label>${opts('pclose', [1, 2, 3, 4, 5, 6], S.pclose)}
+    <p>${t('pConsent')}</p></div>
   <div class="row"><a href="#">${t('backMain')}</a><span class="grow"></span><button class="pri" data-a="go" data-v="2"${ok ? '' : ' disabled'}>${t('begin')}</button></div>${impBox()}`;
 }
 const hasItems = pid => S.items.some(i => i.pid === pid);
 const pending = () => S.partners.filter(p => CH[p.pid] && !hasItems(p.pid) && !p.empty);
+const its = pid => S.items.filter(i => i.pid === pid);
+const pDone = pid => { const a = its(pid); return a.length > 0 && a.every(complete); };
+const curIds = () => S.items.map((x, i) => x.pid === S.cur ? i : -1).filter(i => i >= 0);
+const pName = p => esc(lab('role', p.role)) + (p.alias ? ' · ' + esc(p.alias) : '');
 function vPartners(){
-  const missing = S.partners.filter(p => !CH[p.pid] && !hasItems(p.pid) && !p.empty), pend = pending();
-  const st = p => { const its = S.items.filter(i => i.pid === p.pid); return its.length ? its.filter(complete).length + ' / ' + its.length + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : p.empty ? t('noEmo') : CH[p.pid] ? p.n_messages + ' ' + t('msgs') + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : '—'; };
-  let h = `<p class="mut">${t('pHint')}</p>`;
-  if (S.partners.length) h += `<div class="card"><table>${S.partners.map(p => `<tr><td>${esc(lab('role', p.role))}</td><td class="mut">${st(p)}</td><td style="text-align:right"><button data-a="delP" data-v="${p.pid}">${t('del')}</button></td></tr>`).join('')}</table></div>`;
-  if (missing.length) h += `<p class="warn">${t('lost')} ${missing.map(p => esc(lab('role', p.role))).join('、')}</p>`;
+  const missing = S.partners.filter(p => !CH[p.pid] && !hasItems(p.pid) && !p.empty);
+  const st = p => { const a = its(p.pid); return a.length ? t('count', { a: a.filter(complete).length, n: a.length }) : p.empty ? t('noEmo') : CH[p.pid] ? p.n_messages + ' ' + t('msgs') + ' · emoji ' + p.n_emoji_sent + '/' + p.n_emoji_received : '—'; };
+  const card = p => { const has = hasItems(p.pid), dn = pDone(p.pid), can = has || (CH[p.pid] && !p.empty);
+    return `<div class="card"><div class="row"><b>${pName(p)}</b><span class="mut grow">${st(p)}</span></div>
+      <div class="row" style="margin-top:8px"><button class="sm${dn ? '' : ' pri'}" data-a="label" data-v="${p.pid}"${can && !D ? '' : ' disabled'}>${t(dn ? 'lbl2' : has ? 'lbl1' : 'lbl0')}</button><button class="sm" data-a="dl1" data-v="${p.pid}"${dn ? '' : ' disabled'}>${t('exp1')}</button><button class="sm" data-a="pkg" data-v="${p.pid}"${dn ? '' : ' disabled'}>${t('pkg1')}</button><span class="grow"></span><button class="sm" data-a="delP" data-v="${p.pid}">${t('del')}</button></div></div>`; };
+  let h = `<p class="mut">${t('pHint')}</p>` + S.partners.map(card).join('');
+  if (missing.length) h += `<p class="warn">${t('lost')} ${missing.map(pName).join('、')}</p>`;
   if (D) h += vDraft();
   else h += `<p><button data-a="newP">＋ ${t('addP')}</button></p>`;
-  const can = !D && (pend.length || S.items.length);
-  h += `<div class="row" style="margin-top:18px"><button data-a="go" data-v="0">${t('back')}</button><span class="grow"></span>${S.items.length && S.items.every(complete) && !pend.length ? `<button data-a="go" data-v="3">${t('done')}</button>` : ''}<button class="pri" data-a="start"${can ? '' : ' disabled'}>${t(pend.length || !S.items.length ? 'start' : 'cont')}</button></div>`;
+  const any = S.partners.some(p => pDone(p.pid));
+  if (S.partners.length) h += `<p class="mut">${t('expHint')} ${t('pkgHint')}</p>`;
+  if (MAN) h += `<textarea readonly rows="5" onfocus="this.select()">${esc(MAN)}</textarea>`;
+  h += `<div class="row" style="margin-top:18px"><button data-a="go" data-v="0">${t('back')}</button><span class="grow"></span><button class="pri" data-a="dl"${any && !D ? '' : ' disabled'}>${t('expAll')}</button></div>
+  <p style="margin-top:28px"><button class="sm" data-a="reset">${t('reset')}</button></p>`;
   return h;
 }
 function vDraft(){
   let h = `<div class="card"><h2 style="margin-top:0">${t('addP')}</h2>
     <label>${t('role')}</label>${sel('D.role', 'role', D.role)}
-    <label>${t('close')}</label>${opts('close', [1, 2, 3, 4, 5, 6, 7], D.close)}
+    <label>${t('alias')}</label><input type="text" data-b="D.alias" value="${esc(D.alias || '')}">
+    <label>${t('close')}</label>${opts('close', [1, 2, 3, 4, 5, 6], D.close)}
     <label>${t('pAge')}</label>${sel('D.age', 'page', D.age)}
     <label>${t('pGender')}</label>${sel('D.gender', 'gender', D.gender)}
     <label>${t('known')}</label>${sel('D.known', 'known', D.known)}
@@ -403,29 +417,31 @@ function setParsed(res){
 function hl(text, raw){ const e = esc(text); return raw ? e.split(esc(raw)).join('<mark>' + esc(raw) + '</mark>') : e; }
 function vAnn(){
   const it = S.items[S.idx], pr = S.partners.find(p => p.pid === it.pid), l = it.l, sent = it.dir === 'sent';
-  const done = S.items.filter(complete).length;
+  const ids = curIds(), pos = ids.indexOf(S.idx), n = ids.length, done = ids.filter(i => complete(S.items[i])).length;
   const bub = (m, i, k) => `<div class="b ${m.s === 'me' ? 'me' : 'ot'}${m.x ? ' x' : ''}" data-a="redact" data-v="${k}${i}">${m.x ? t('hidden') : rich(m.text)}</div>`;
-  return `<div class="bar"><i style="width:${100 * done / S.items.length}%"></i></div>
-  <div class="row"><span class="mut grow">${t('count', { a: done, n: S.items.length })} · #${S.idx + 1}</span>${PM ? '' : `<button class="lang" data-a="go" data-v="1">${t('plist')}</button>`}</div>
-  <p><span class="chip">${PM ? t('invited') : esc(lab('role', pr.role))}</span><span class="chip">${t(it.dir)}</span></p>
+  return `<div class="bar"><i style="width:${100 * done / n}%"></i></div>
+  <div class="row"><span class="mut grow">${t('count', { a: done, n })} · #${pos + 1}</span>${PM ? '' : `<button class="lang" data-a="go" data-v="1">${t('plist')}</button>`}</div>
+  <p><span class="chip">${PM ? t('invited') : pName(pr)}</span><span class="chip">${t(it.dir)}</span></p>
   <div class="chat">${it.before.map((m, i) => bub(m, i, 'b')).join('')}
     <div class="b tg ${sent ? 'me' : 'ot'}">${rich(it.text, it.toks || it.raw)}</div>
     ${it.after.length ? `<div class="sep">${t('after')}</div>` + it.after.map((m, i) => bub(m, i, 'a')).join('') : ''}</div>
   <p class="mut">${t('tapHide')}</p>
   <div class="card"><div class="big">${rich(it.raw)}</div><p><b>${t(sent ? 'qS' : 'qR', { e: rich(it.raw) })}</b></p>
     <label>${t('q1')}</label><div class="opts" style="flex-direction:column">${O[sent ? 'target' : 'targetR'].map(o => `<button data-a="tg" data-v="${o[0]}" class="${l.tg === o[0] ? 'on' : ''}">${esc(o[1 + li()])}</button>`).join('')}</div>
-    ${l.tg ? `<label>${VQ[it.dir][l.tg][li()]}</label>${opts('v', [-3, -2, -1, 0, 1, 2, 3], l.v, ['−3', '−2', '−1', '0', '+1', '+2', '+3'])}<div class="ends"><span>${VQ.ends[l.tg][0][li()]}</span><span>${VQ.ends[l.tg][1][li()]}</span></div>`
+    ${l.tg ? `<label>${VQ[it.dir][l.tg][li()]}</label><div class="opts v3">${[-1, 0, 1].map((v, i) => `<button data-a="v" data-v="${v}" class="${l.v === v ? 'on' : ''}">${esc(VQ.ends[l.tg][i][li()])}</button>`).join('')}</div>`
       : `<label>2. <span class="mut">（${t('pickFirst')}）</span></label>`}
     <label>${t(sent ? 'q3S' : 'q3R')}</label><textarea data-b="L.para">${esc(l.para || '')}</textarea>
-    <label>${t('q4')}</label>${opts('conf', [1, 2, 3, 4, 5], l.conf)}<div class="ends"><span>${t('unsure')}</span><span>${t('sure')}</span></div></div>
+    ${sent ? '' : `<label>${t('q4')}</label>${opts('conf', [1, 2, 3, 4, 5], l.conf)}<div class="ends"><span>${t('unsure')}</span><span>${t('sure')}</span></div>`}</div>
   <p><button data-a="swap">${t(PM ? 'skip' : 'swap')}</button></p>
-  <div class="row"><button data-a="prev"${S.idx ? '' : ' disabled'}>${t('prev')}</button><span class="grow"></span><button class="pri" data-a="nextI">${t('nextI')}</button></div>`;
+  <div class="row"><button data-a="prev"${pos > 0 ? '' : ' disabled'}>${t('prev')}</button><span class="grow"></span><button class="pri" data-a="nextI">${t('nextI')}</button></div>`;
 }
 const VQ = {
   sent: { partner: ['2. 你对对方的态度', '2. Your attitude toward the other person'], self: ['2. 你对自己的感受', '2. How you felt about yourself'], topic: ['2. 你对这件事的感受', '2. How you felt about this matter'], none: ['2. 你给这句话加的语气', '2. The tone you added to this message'] },
   received: { partner: ['2. 对方对你的态度', '2. Their attitude toward you'], self: ['2. 对方对自己的感受', '2. How they felt about themselves'], topic: ['2. 对方对这件事的感受', '2. How they felt about this matter'], none: ['2. 对方给这句话加的语气', '2. The tone they added to this message'] },
-  ends: { partner: [['很不友好（嫌弃、不满）', 'very unfriendly (dislike, annoyed)'], ['很友好（亲近、喜欢）', 'very friendly (warm, fond)']], self: [['很负面（尴尬、懊恼、难过）', 'very negative (embarrassed, upset)'], ['很正面（得意、开心）', 'very positive (proud, happy)']],
-    topic: [['很负面（反感、担心）', 'very negative (dislike, worry)'], ['很正面（喜欢、期待）', 'very positive (like, look forward)']], none: [['更冷、更硬', 'colder, harsher'], ['更暖、更轻松', 'warmer, lighter']] },
+  ends: { partner: [['不友好（嫌弃、不满）', 'unfriendly (dislike, annoyed)'], ['中性', 'neutral'], ['友好（亲近、喜欢）', 'friendly (warm, fond)']],
+    self: [['负面（尴尬、懊恼、难过）', 'negative (embarrassed, upset)'], ['中性', 'neutral'], ['正面（得意、开心）', 'positive (proud, happy)']],
+    topic: [['负面（反感、担心）', 'negative (dislike, worry)'], ['中性', 'neutral'], ['正面（喜欢、期待）', 'positive (like, look forward)']],
+    none: [['更冷、更硬', 'colder, harsher'], ['没有变化', 'no change'], ['更暖、更轻松', 'warmer, lighter']] },
 };
 function rich(text, toks){
   toks = toks ? [].concat(toks) : []; const uni = toks.filter(x => x[0] !== '[');
@@ -436,7 +452,7 @@ function rich(text, toks){
     let e = esc(p); for (const u of uni) e = e.split(esc(u)).join('<mark>' + esc(u) + '</mark>'); return e;
   }).join('');
 }
-const complete = it => it.skip || (it.l.v != null && it.l.tg && it.l.conf && (it.l.para || '').trim());
+const complete = it => it.skip || (it.l.v != null && it.l.tg && (it.dir === 'sent' || it.l.conf) && (it.l.para || '').trim());
 function vDone(){
   const pk = PM ? '' : `<div class="card"><h2 style="margin-top:0">${t('pkgT')}</h2><p class="mut">${t('pkgHint')}</p><div class="row">${S.partners.map(p => `<button data-a="pkg" data-v="${p.pid}">${esc(lab('role', p.role))}</button>`).join('')}</div></div>`;
   return `<div class="card"><h2 style="margin-top:0">${t('done')}</h2><p>${t(PM ? 'pDoneHint' : 'doneHint')}</p>
@@ -460,19 +476,18 @@ const impBox = () => `<details class="card"><summary>${t('impT')}</summary><text
 function impName(j){ const c = String(j.participant_code || (j.participant && j.participant.code) || 'x').trim().replace(/\W+/g, '_') || 'x';
   return (j.kind === 'partner_package' ? 'for_partner_' + c + '_' + j.pid : j.kind === 'partner_labels' ? 'partner_' + c + '_' + j.partner : 'emoji_' + c) + '.json'; }
 function dlFile(f){ const u = URL.createObjectURL(f), l = document.createElement('a'); l.href = u; l.download = f.name; document.body.appendChild(l); l.click(); l.remove(); }
-function exportObj(){
+const labels = it => it.skip ? null : { valence: it.l.v == null ? null : it.l.v, target: it.l.tg || null, paraphrase: (it.l.para || '').trim(), confidence: it.dir === 'sent' ? null : (it.l.conf || null) };
+function exportObj(pid){
   if (PM) { const hid = a => a.map((m, i) => m.x ? i : -1).filter(i => i >= 0);
-    return { kind: 'partner_labels', tool_version: VERSION, scheme: SCHEME, exported_at: new Date().toISOString(), lang: S.lang, participant_code: S.pkg.code, partner: S.pkg.pid, closeness_by_partner: S.pclose,
-      items: S.items.map(it => ({ id: it.id, direction: it.dir, emoji: it.emoji, skipped: !!it.skip, hidden_before: hid(it.before), hidden_after: hid(it.after),
-        labels: it.skip ? null : { valence: it.l.v, target: it.l.tg, paraphrase: it.l.para.trim(), confidence: it.l.conf } })) }; }
-  const red = m => ({ s: m.s, text: m.x ? '[REDACTED]' : m.text, t: m.t });
-  return { tool_version: VERSION, scheme: SCHEME, exported_at: new Date().toISOString(), lang: S.lang, participant: S.p,
-    partners: S.partners.map(({ words, ...p }) => p),
-    items: S.items.map(it => ({ id: it.id, partner: it.pid, direction: it.dir, emoji: it.emoji, emoji_raw: it.raw, emoji_list: it.emoji_list || [it.emoji], n_partners_with_emoji: it.n_partners_with_emoji,
-      text: it.text, t: it.t, before: it.before.map(red), after: it.after.map(red), skipped: !!it.skip,
-      labels: it.skip ? null : { valence: it.l.v, target: it.l.tg, paraphrase: it.l.para.trim(), confidence: it.l.conf } })) };
+    return { kind: 'partner_labels', tool_version: VERSION, scheme: SCHEME, policy_version: POLICY, exported_at: new Date().toISOString(), lang: S.lang, participant_code: S.pkg.code, partner: S.pkg.pid, closeness_by_partner: S.pclose,
+      items: S.items.map(it => ({ id: it.id, direction: it.dir, emoji: it.emoji, skipped: !!it.skip, hidden_before: hid(it.before), hidden_after: hid(it.after), labels: labels(it) })) }; }
+  const red = m => ({ s: m.s, text: m.x ? '[REDACTED]' : m.text, t: m.t }), inc = p => pid ? p === pid : pDone(p);
+  return { tool_version: VERSION, scheme: SCHEME, policy_version: POLICY, exported_at: new Date().toISOString(), lang: S.lang, participant: S.p,
+    partners: S.partners.filter(p => inc(p.pid)).map(({ words, ...p }) => p),
+    items: S.items.filter(it => inc(it.pid)).map(it => ({ id: it.id, partner: it.pid, direction: it.dir, emoji: it.emoji, emoji_raw: it.raw, emoji_list: it.emoji_list || [it.emoji], n_partners_with_emoji: it.n_partners_with_emoji,
+      text: it.text, t: it.t, before: it.before.map(red), after: it.after.map(red), skipped: !!it.skip, labels: labels(it) })) };
 }
-function file(){ const n = PM ? 'partner_' + String(S.pkg.code).replace(/\W+/g, '_') + '_' + S.pkg.pid : 'emoji_' + (S.p.code.trim().replace(/\W+/g, '_') || 'x'); return new File([JSON.stringify(exportObj(), null, 1)], n + '.json', { type: 'application/json' }); }
+function file(pid){ const n = PM ? 'partner_' + String(S.pkg.code).replace(/\W+/g, '_') + '_' + S.pkg.pid : 'emoji_' + (S.p.code.trim().replace(/\W+/g, '_') || 'x') + (pid ? '_' + pid : ''); return new File([JSON.stringify(exportObj(pid), null, 1)], n + '.json', { type: 'application/json' }); }
 
 $.addEventListener('input', e => {
   const b = e.target.dataset.b; if (!b) return;
@@ -481,7 +496,7 @@ $.addEventListener('input', e => {
   while (path.length > 1) o = o[path.shift()];
   o[path[0]] = val; persist();
   if (e.target.tagName !== 'TEXTAREA' && e.target.type !== 'text') render();
-  else if (S.step === 0) { const btn = $.querySelector('[data-a=go]'); btn.disabled = !(S.consent && S.p.code.trim() && S.p.age && S.p.gender && S.p.job); }
+  else if (S.step === 0) { const btn = $.querySelector('[data-a=go]'); if (btn) btn.disabled = !(S.p.code.trim() && S.p.age && S.p.gender && S.p.job); }
 });
 $.addEventListener('paste', e => {
   if (!D || e.target.dataset.b !== 'D.paste' || !e.clipboardData) return;
@@ -492,18 +507,23 @@ $.addEventListener('paste', e => {
 $.addEventListener('change', async e => {
   if (e.target.id === 'pf' && e.target.files[0]) {
     try { const j = JSON.parse(await e.target.files[0].text()); if (j.kind !== 'partner_package' || !j.items.length) throw 0;
-      S.pkg = { code: j.participant_code, pid: j.pid }; S.items = j.items.map(it => ({ ...it, l: {} })); S.idx = 0; S.badPkg = false; } catch (err) { S.badPkg = true; }
+      S.pkg = { code: j.participant_code, pid: j.pid }; S.cur = j.pid; S.items = j.items.map(it => ({ ...it, pid: j.pid, l: {} })); S.idx = 0; S.badPkg = false; } catch (err) { S.badPkg = true; }
     return render();
   }
   if (e.target.id !== 'f' || !e.target.files[0]) return;
   try { setParsed(parseAny(await bufToText(await e.target.files[0].arrayBuffer()))); } catch (err) { D.err = true; D.msgs = null; render(); }
 });
+function advance(){
+  const ids = curIds(), pos = ids.indexOf(S.idx);
+  if (pos < ids.length - 1) S.idx = ids[pos + 1];
+  else { const k = ids.find(i => !complete(S.items[i])); if (k == null) S.step = PM ? 3 : 1; else S.idx = k; }
+}
 $.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el || el.disabled) return;
   const a = el.dataset.a, v = el.dataset.v, it = S.items[S.idx];
   if (a === 'lang') S.lang = S.lang === 'zh' ? 'en' : 'zh';
   else if (a === 'go') S.step = +v;
-  else if (a === 'newP') D = { role: '', close: null, age: '', gender: '', known: '', freq: '', msgs: null, senders: [], me: null, words: '' };
+  else if (a === 'newP') D = { alias: '', role: '', close: null, age: '', gender: '', known: '', freq: '', msgs: null, senders: [], me: null, words: '' };
   else if (a === 'cancelP') D = null;
   else if (a === 'close') D.close = +v;
   else if (a === 'pclose') S.pclose = +v;
@@ -514,20 +534,19 @@ $.addEventListener('click', e => {
     const pid = 'P' + (Math.max(0, ...S.partners.map(p => +p.pid.slice(1))) + 1), ms = draftMsgs(), c = countDir(ms), inv = { true: new Set(), false: new Set() };
     for (const m of ms.slice(-POOL)) for (const e of findEmojis(m.text)) inv[!!m.me].add(emoKey(e));
     CH[pid] = ms;
-    S.partners.push({ pid, role: D.role, closeness: D.close, age: D.age, gender: D.gender, known: D.known, freq: D.freq, source: D.src, n_messages: ms.length, n_emoji_sent: c.s, n_emoji_received: c.r, emoji_sent: [...inv.true], emoji_received: [...inv.false], words: D.words.split('\n').map(s => s.trim()).filter(Boolean) });
+    S.partners.push({ pid, alias: (D.alias || '').trim(), role: D.role, closeness: D.close, age: D.age, gender: D.gender, known: D.known, freq: D.freq, source: D.src, n_messages: ms.length, n_emoji_sent: c.s, n_emoji_received: c.r, emoji_sent: [...inv.true], emoji_received: [...inv.false], words: D.words.split('\n').map(s => s.trim()).filter(Boolean) });
     D = null;
   }
   else if (a === 'delP') { if (hasItems(v) && !confirm(t('delQ'))) return; S.partners = S.partners.filter(p => p.pid !== v); delete CH[v]; S.items = S.items.filter(i => i.pid !== v); S.reserve = S.reserve.filter(i => i.pid !== v); S.idx = 0; }
-  else if (a === 'start') {
-    const pend = pending();
-    if (pend.length) {
-      const r = buildTasks(Object.fromEntries(pend.map(p => [p.pid, CH[p.pid]])), { words: Object.fromEntries(pend.map(p => [p.pid, p.words])), lang: S.lang,
-        prior: S.partners.filter(p => !pend.includes(p)).map(p => ({ pid: p.pid, sent: p.emoji_sent, received: p.emoji_received })) });
-      for (const p of pend) if (!r.items.some(i => i.pid === p.pid)) p.empty = true;
-      if (r.items.length) S.idx = S.items.length;
+  else if (a === 'label') {
+    const p = S.partners.find(p => p.pid === v);
+    if (!hasItems(v)) {
+      if (!CH[v]) return;
+      const r = buildTasks({ [v]: CH[v] }, { words: { [v]: p.words }, lang: S.lang, prior: S.partners.filter(q => q.pid !== v).map(q => ({ pid: q.pid, sent: q.emoji_sent, received: q.emoji_received })) });
+      if (!r.items.length) p.empty = true;
       S.items.push(...r.items); S.reserve.push(...r.reserve);
-    } else S.idx = Math.max(0, S.items.findIndex(x => !complete(x)));
-    S.step = S.items.length ? 2 : 1;
+    }
+    if (hasItems(v)) { S.cur = v; const ids = curIds(), k = ids.find(i => !complete(S.items[i])); S.idx = k == null ? ids[0] : k; S.step = 2; }
   }
   else if (a === 'v') it.l.v = +v;
   else if (a === 'tg') { if (it.l.tg !== v) delete it.l.v; it.l.tg = v; }
@@ -536,26 +555,26 @@ $.addEventListener('click', e => {
   else if (a === 'swap') {
     const k = S.reserve.findIndex(r => r.pid === it.pid && r.dir === it.dir);
     if (k >= 0) S.items[S.idx] = S.reserve.splice(k, 1)[0];
-    else { if (!PM) alert(t('noSwap')); it.skip = true; if (S.idx < S.items.length - 1) S.idx++; else S.step = 3; }
+    else { if (!PM) alert(t('noSwap')); it.skip = true; advance(); }
   }
-  else if (a === 'prev') S.idx--;
-  else if (a === 'nextI') {
-    if (!complete(it)) return alert(t('fill'));
-    if (S.idx < S.items.length - 1) S.idx = S.idx + 1; else if (S.items.every(complete)) S.step = 3; else S.idx = S.items.findIndex(x => !complete(x));
-  }
+  else if (a === 'prev') { const ids = curIds(); S.idx = ids[Math.max(0, ids.indexOf(S.idx) - 1)]; }
+  else if (a === 'nextI') { if (!complete(it)) return alert(t('fill')); advance(); }
   else if (a === 'dl') return WXB ? copyOut(file()) : dlFile(file());
+  else if (a === 'dl1') return WXB ? copyOut(file(v)) : dlFile(file(v));
   else if (a === 'copy') return copyOut(file());
   else if (a === 'imp') {
     let j; try { j = JSON.parse(document.getElementById('imp').value.trim()); if (!j || !Array.isArray(j.items) || !j.items.length) throw 0; } catch (err) { return alert(t('impBad')); }
-    if (PM && j.kind === 'partner_package') { S.pkg = { code: j.participant_code, pid: j.pid }; S.items = j.items.map(it => ({ ...it, l: {} })); S.idx = 0; S.badPkg = false; }
+    if (PM && j.kind === 'partner_package') { S.pkg = { code: j.participant_code, pid: j.pid }; S.cur = j.pid; S.items = j.items.map(it => ({ ...it, pid: j.pid, l: {} })); S.idx = 0; S.badPkg = false; }
     else return dlFile(new File([JSON.stringify(j, null, 1)], impName(j), { type: 'application/json' }));
   }
   else if (a === 'share') { const f = file(); if (navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(() => {}); return; }
   else if (a === 'reset') { if (!confirm(t('resetQ'))) return; localStorage.removeItem(KEY); location.reload(); return; }
-  const nav = ['go', 'start', 'prev', 'nextI', 'swap', 'saveP', 'newP'].includes(a), y = window.scrollY;
+  const nav = ['go', 'label', 'prev', 'nextI', 'swap', 'saveP', 'newP'].includes(a), y = window.scrollY;
   render(); window.scrollTo(0, nav ? 0 : y);
 });
-if (S.step === 2 && !S.items.length) S.step = PM ? 0 : 1;
+if (PM && S.pkg && !S.cur) S.cur = S.pkg.pid;
+if (!PM && S.step === 3) S.step = 1;
+if (S.step === 2 && (!S.items[S.idx] || S.items[S.idx].pid !== S.cur)) S.step = PM ? 0 : 1;
 if (PM && S.step === 1) S.step = 0;
 render();
 </script>
